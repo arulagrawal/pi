@@ -1,10 +1,10 @@
 # Custom Pi coding agent configuration
 
-This repository packages a Pi coding agent (`@earendil-works/pi-coding-agent`) configuration with ban-safe multi-provider routing, dynamic CLIProxyAPI model discovery, custom `poteto` and `/plan` modes, a powerline statusline, and community extensions for web search, PDF reading, subagents, user prompts, and task tracking.
+This repository packages a Pi coding agent (`@earendil-works/pi-coding-agent`) configuration with ToS-safe multi-provider routing, a two-level provider-grouped model picker, dynamic CLIProxyAPI model discovery for OSS models, `normal`/`plan`/`poteto` mode cycling, a minimal single-line statusline with 5h/weekly quota timers, unboxed tool calls, Rex pasted-image chips, and vetted community extensions.
 
 ## Install
 
-Run the installer from the repository root. It installs `@earendil-works/pi-coding-agent` into `~/.local` if `pi` is missing, merges settings into `~/.pi/agent/settings.json`, installs the configured npm packages, and links this repository as a local Pi package.
+Run the installer from the repository root. It installs `@earendil-works/pi-coding-agent` into `~/.local` if `pi` is missing, merges [config/settings.json](config/settings.json) into `~/.pi/agent/settings.json`, installs the configured packages, and registers this repository as the first local Pi package.
 
 ```bash
 bash ./scripts/install.sh
@@ -17,70 +17,81 @@ export CPA_BASE_URL="https://cpa.arul.io"
 export CPA_OSS_API_KEY="sk-cpa-..."
 ```
 
-For Codex models in Pi, run `/login openai-codex` inside Pi (official built-in ChatGPT Codex sign-in) and `codex login` in your shell if you want `/codex-review` and `/codex-rescue` from `codex-plugin-pi`. For Claude, ensure `claude auth login` is active locally. For Antigravity/Gemini, ensure `agy` is logged in locally.
+Sign in to each subscription provider with its official client:
 
-The installer merges [config/settings.json](config/settings.json) into `~/.pi/agent/settings.json`. Existing values win, `packages` and `skills` are unioned, and this repository's path is added as the first package. If `~/.pi/agent/cpa.json` is missing and `CPA_BASE_URL` plus a key variable (`CPA_PRIMARY_API_KEY`, `CPA_API_KEY`, or `CPA_OSS_API_KEY`) are set, it writes that file with mode `0600`. The Antigravity, Claude, and Codex proxy flags in it default to `false`.
+- **Claude (`claude-bridge`):** Run `claude auth login` locally.
+- **Antigravity (`antigravity`):** Ensure local `agy` is logged in.
+- **Codex (`openai-codex` + `codex-plugin-pi`):** Run `/login openai-codex` inside Pi, and run `codex login` in your shell for `/codex-review` and `/codex-rescue`.
 
-Pass `--force` to `scripts/install.sh` to let template values override existing settings and to overwrite `~/.pi/agent/AGENTS.md`, `~/.pi/agent/keybindings.json`, and `~/.pi/agent/antigravity.json` with the templates in `config/`.
+Existing values in `~/.pi/agent/settings.json` win during normal installs, while `packages` and `skills` are unioned. If `~/.pi/agent/cpa.json` is missing and `CPA_BASE_URL` plus a key variable (`CPA_PRIMARY_API_KEY`, `CPA_API_KEY`, or `CPA_OSS_API_KEY`) are set, the installer writes `~/.pi/agent/cpa.json` with mode `0600` and all subscription proxy flags set to `false`.
 
-Key defaults in [config/settings.json](config/settings.json): `claude-bridge/claude-sonnet-5-5` at `medium` thinking, compaction enabled (16384 reserve, 20000 recent tokens), `retry.maxRetries` 3 with `retry.provider.maxRetries` 0, and images auto-resized. [config/keybindings.json](config/keybindings.json) unbinds `app.thinking.cycle` and `app.model.select` and sets `app.tools.expand` to `Ctrl+O`.
+Pass `--force` to `scripts/install.sh` to overwrite existing settings and replace `~/.pi/agent/AGENTS.md`, `~/.pi/agent/keybindings.json`, and `~/.pi/agent/antigravity.json` with the templates in `config/`.
 
-Auto-approve is enabled across providers by default: [config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "accept-edits"` (the highest non-prompting mode advertised by `agy acp`; `"auto"` is not advertised over ACP and falls back to `"default"`), [config/settings.json](config/settings.json) sets `"defaultProjectTrust": "always"`, Pi core runs built-in tools without per-file prompts for `claude-bridge`, `openai-codex`, `cpa-deepseek`, and `cpa-zlm`, and `codex-plugin-pi` defaults to `approvalPolicy: "never"`.
+## Defaults and auto-approve
 
-## Providers and model polling
+- **Default model and effort:** `claude-bridge/claude-sonnet-5-5` at `medium` reasoning effort ([config/settings.json](config/settings.json)).
+- **Keybindings ([config/keybindings.json](config/keybindings.json)):** Unbinds built-in `app.thinking.cycle` (`Shift+Tab` cycles modes instead) and `app.model.select` (`Ctrl+L` opens the grouped model picker), and binds `app.tools.expand` to `Ctrl+O`.
+- **Auto-approve across providers:** [config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "accept-edits"` (the highest non-prompting mode advertised by `agy acp`; `"auto"` is not advertised over ACP and falls back to `"default"`), [config/settings.json](config/settings.json) sets `"defaultProjectTrust": "always"`, Pi runs built-in tools without per-file prompts on `claude-bridge`, `openai-codex`, `cpa-deepseek`, and `cpa-zlm`, and `codex-plugin-pi` defaults to `approvalPolicy: "never"`.
+- **Compaction and retries:** Compaction is enabled (`16384` reserve tokens, `20000` recent tokens), `retry.maxRetries` is `3` with `retry.provider.maxRetries` set to `0`, and images auto-resize.
 
-`extensions/cpa-provider.ts` polls `GET <CPA_BASE_URL>/v1/models` on startup, enriches each model from Pi's built-in catalog metadata, caches the last good catalog under `~/.pi/agent/cache/cpa-models.json` for offline startup, and excludes Antigravity, Claude, and Codex proxy routes by default so consumer subscriptions never pass through CLIProxyAPI:
+## Providers and model catalog
 
-| Provider | Transport | Auth source | Models |
+[extensions/cpa-provider.ts](extensions/cpa-provider.ts) polls `GET <CPA_BASE_URL>/v1/models` on startup, enriches models with Pi's built-in catalog metadata, caches the last good catalog under `~/.pi/agent/cache/cpa-models.json` for offline startup, prunes superseded versions and dated snapshots, and blocks Antigravity, Claude, and Codex proxy routes by default so consumer subscriptions never pass through CLIProxyAPI.
+
+| Provider | Transport | Auth source | Picker models (default) |
 | --- | --- | --- | --- |
-| `antigravity` | `npm:pi-antigravity-thin-client` (`agy acp`) | local `agy` login | Gemini and Antigravity models |
-| `claude-bridge` | `npm:pi-claude-bridge` (Claude Agent SDK) | local `claude auth login` | Claude Opus, Sonnet, Haiku |
-| `openai-codex` + `codex-plugin-pi` | Built-in Pi provider + local `codex` CLI | `/login openai-codex` and `codex login` | OpenAI Codex models and `/codex-*` |
-| `cpa-deepseek` | CLIProxyAPI `openai-completions` | `CPA_OSS_API_KEY` | `owned_by: Kedaya` / `deepseek*` |
-| `cpa-zlm` | CLIProxyAPI `openai-completions` | `CPA_OSS_API_KEY` | `owned_by: GLM - Kedaya` / `glm-*` |
+| `claude-bridge` | `npm:pi-claude-bridge` (Claude Agent SDK) | local `claude auth login` | Latest Claude Opus, Sonnet, Haiku, Fable (`claude-mythos-*` and older versions hidden) |
+| `antigravity` | `npm:pi-antigravity-thin-client` (`agy acp`) | local `agy` login | Gemini 4 (`neon`, `hydrogen`, `carbon`) and Claude 5.5 (`opus`, `sonnet`) (`gemini-pro-orchestrator*` hidden) |
+| `openai-codex` + `codex-plugin-pi` | Built-in Pi provider + local `codex` CLI | `/login openai-codex` and `codex login` | Latest GPT-6.x Codex variants plus `/codex-review` and `/codex-rescue` |
+| `cpa-deepseek` | CLIProxyAPI `openai-completions` | `CPA_OSS_API_KEY` | Current DeepSeek models (`deepseek-v4-pro`, `deepseek-v4.1-flash`, `deepseek-flash`) |
+| `cpa-zlm` | CLIProxyAPI `openai-completions` | `CPA_OSS_API_KEY` | Current GLM models (`glm-5.3`, `glm-5.3-flash`) |
 
-Run `/cpa-refresh` in Pi to re-poll `/v1/models` live. Run `/cpa-status` to inspect endpoints, model counts, and ToS-excluded proxy models. Read [docs/ban-safety.md](docs/ban-safety.md) for Terms of Service rules and developer API-key opt-in flags.
+Run `/cpa-refresh` in Pi to re-poll `/v1/models` live. Run `/cpa-status` to inspect endpoints, model counts, and ToS-excluded proxy models. See [docs/ban-safety.md](docs/ban-safety.md) for Terms of Service rules and developer API-key opt-in flags.
 
-## Modes, effort, and skills
+## Model picker, modes, effort, and skills
 
-- **Model picker (`Ctrl+L`, `/models`, or `/model` typed in the editor):** [extensions/model-picker.ts](extensions/model-picker.ts) replaces the flat picker with a two-level provider-to-model menu (`Claude`, `Antigravity`, `Codex`, `DeepSeek`, `ZLM / GLM`) and automatically hides superseded older versions and dated snapshots per model family (pass `--all` or an exact `provider/model` ID to reach archived models).
-- **Mode cycling (`Shift+Tab` or `/mode`):** Cycles through `normal`, `plan`, and `poteto`. [config/keybindings.json](config/keybindings.json) unbinds `Shift+Tab` from Pi's default thinking-level cycle so `Shift+Tab` switches modes cleanly.
-- **Effort control (`/effort`):** Run `/effort` to open a model-aware effort picker, or pass a level directly (`/effort off`, `/effort low`, `/effort medium`, `/effort high`, `/effort xhigh`, `/effort max`).
-- **Poteto mode (`/poteto`, `/mode poteto`, or `Ctrl+Alt+O`):** Applies `pstack` poteto-mode discipline (restates goal first, caps default effort at `medium`, stays single-threaded under 8 files, verifies deterministically). Resolves `poteto-mode/SKILL.md` from `git/github.com/arulagrawal/pstack/pi/skills/` first, with local skill fallbacks.
-- **Plan mode (`/plan` or `Shift+Tab`):** Provided by `npm:@narumitw/pi-plan-mode`. Enforces read-only exploration, renders a live draft side pane, and lets you execute in the current session or a fresh linked session after approval.
-- **pstack skills:** `git:github.com/arulagrawal/pstack` is registered in `config/settings.json`, and `skills` loads `git/github.com/arulagrawal/pstack/pi/skills` without loading `pstack/pi/pi/index.ts` so its tools do not collide with `pi-subagents` and `pi-ask-question-lite`.
+- **Provider-grouped model picker (`Ctrl+L`, `/model`, or `/models`):** [extensions/model-picker.ts](extensions/model-picker.ts) replaces Pi's flat list with a two-level picker (`Claude`, `Antigravity`, `Codex`, `DeepSeek`, `ZLM / GLM`). Press `Enter` or `→` to open a provider submenu, `←` or `Esc` to go back, and `Ctrl+S` to set the selected model as default. Superseded older versions, dated snapshots, `claude-mythos-*`, and `gemini-pro-orchestrator*` are hidden by default. Pass a provider name (`/model claude`, `/model codex`) to jump straight into its submenu, an exact `provider/model` ID to switch immediately, or `--all` to show hidden models.
+- **Mode cycling (`Shift+Tab` or `/mode`):** [extensions/poteto-mode.ts](extensions/poteto-mode.ts) cycles through `normal`, `plan`, and `poteto`.
+- **Effort control (`/effort`):** Opens a model-aware effort picker, or accepts a level directly (`/effort off`, `/effort low`, `/effort medium`, `/effort high`, `/effort xhigh`, `/effort max`).
+- **Poteto mode (`/poteto`, `/mode poteto`, or `Ctrl+Alt+O`):** Applies `pstack` poteto-mode discipline (restates goal first, caps default effort at `medium`, stays single-threaded under 8 files, verifies deterministically). Resolves `poteto-mode/SKILL.md` from `git/github.com/arulagrawal/pstack/pi/skills/` first, with local fallbacks.
+- **Plan mode (`/plan` or `Shift+Tab`):** Uses `npm:@narumitw/pi-plan-mode` on standard providers for read-only exploration and plan review. On `antigravity/*` models, automatically routes to Antigravity's native `/agy agent-mode plan` and restores `accept-edits` when leaving plan mode or shutting down.
+- **pstack skills:** `git:github.com/arulagrawal/pstack` is registered in [config/settings.json](config/settings.json), loading `git/github.com/arulagrawal/pstack/pi/skills` without `pstack/pi/pi/index.ts` so its tools do not collide with `pi-subagents` and `pi-ask-question-lite`.
 
 ## Statusline, prompt, and tool calls
 
-Provided by [extensions/minimal-statusline.ts](extensions/minimal-statusline.ts), [extensions/pasted-image-chips.ts](extensions/pasted-image-chips.ts), and [extensions/minimal-tool-calls.ts](extensions/minimal-tool-calls.ts). The editor displays a `>` prompt prefix, tool calls render as unboxed single lines (`● Ran (...)`, `● Read (...)`) with `Ctrl+O` to expand full output, and the single-line footer renders without background pills:
+Provided by [extensions/minimal-statusline.ts](extensions/minimal-statusline.ts), [extensions/pasted-image-chips.ts](extensions/pasted-image-chips.ts), and [extensions/minimal-tool-calls.ts](extensions/minimal-tool-calls.ts). The editor shows a `>` prompt prefix, tool calls render as unboxed single lines (`● Ran (...)`, `● Read (...)`) with `Ctrl+O` to expand full output, and the single-line footer renders without background pills:
 
 ```text
 ● pi (main*) | claude-sonnet-5-5 (medium) NORMAL | 5h 32% (2h24m) · wk 27% (5d) · ctx 0%
 ```
 
 - Colored dot and uppercase mode badge (`NORMAL`, `POTETO`, or `PLAN`).
-- Short directory name and compact Git branch plus dirty/ahead/behind markers (`+` staged, `*` modified/untracked, `↑n`/`↓n`).
+- Short directory name and compact Git branch with dirty/ahead/behind markers (`+` staged, `*` modified/untracked, `↑n`/`↓n`).
 - Active model and reasoning effort.
-- 5-hour and weekly subscription usage plus reset timers where supported (`claude-bridge` via passive `after_provider_response` rate-limit headers from Claude Code SDK; `openai-codex` via response headers and `wham/usage` when signed in with `/login openai-codex`; omitted for `antigravity` because `agy acp` does not expose subscription quota over ACP). Run `/usage` to inspect details.
+- 5-hour and weekly subscription usage plus reset timers where supported (`claude-bridge` via passive `after_provider_response` rate-limit headers from the Claude Code SDK; `openai-codex` via response headers and `wham/usage` when signed in with `/login openai-codex`; omitted for `antigravity` because `agy acp` does not expose subscription quota over ACP). Run `/usage` for details.
 - Context used percentage (green under 70%, warning 70%–89%, error 90%+).
 
 ## Installed capabilities
 
 | Capability | Source | Notes |
 | --- | --- | --- |
-| Antigravity / Gemini | `npm:pi-antigravity-thin-client` | Runs local `agy acp` unmodified |
+| Antigravity / Gemini | `npm:pi-antigravity-thin-client` | Runs local `agy acp` unmodified in `accept-edits` mode |
 | Claude | `npm:pi-claude-bridge` | Runs local Claude Code via official Agent SDK |
 | Codex | Built-in `openai-codex` + `npm:codex-plugin-pi` | Native `/login openai-codex` plus local `codex` CLI review/rescue |
+| OSS model polling | `extensions/cpa-provider.ts` | Dynamic CLIProxyAPI discovery for `cpa-deepseek` and `cpa-zlm` with ToS blocks |
+| Model picker | `extensions/model-picker.ts` | Provider-grouped `Ctrl+L` / `/model` picker with legacy, Mythos, and orchestrator pruning |
+| Modes and effort | `extensions/poteto-mode.ts` | `Shift+Tab` cycling, `/effort`, `/poteto`, and native Antigravity plan-mode routing |
+| Statusline and quota | `extensions/minimal-statusline.ts` | Minimal single-line footer, 5h/weekly quota timers, and `/usage` |
+| Minimal tool calls | `extensions/minimal-tool-calls.ts` | Unboxed single-line tool output with `Ctrl+O` expand |
+| Prompt and image pasting | `extensions/pasted-image-chips.ts` | `>` prompt prefix, `/model` hook, and `[pasted image N]` chips for Rex/local image paths |
 | Web search and PDFs | `npm:pi-web-access` | Keyless search plus `unpdf` extraction |
 | Subagents | `npm:pi-subagents` | Foreground and background child sessions |
-| Planning mode | `npm:@narumitw/pi-plan-mode` | Read-only exploration and plan review |
-| Statusline and prompt | `extensions/minimal-statusline.ts` + `extensions/pasted-image-chips.ts` | Minimal single-line footer and `>` prompt prefix |
+| Planning mode | `npm:@narumitw/pi-plan-mode` | Read-only exploration and plan review on non-Antigravity providers |
 | Cache-aware compaction | `npm:pi-cached-compaction` | Reuses existing prompt cache during `/compact` |
 | Ask user questions | `npm:pi-ask-question-lite` | Structured single/multi-select `ask` tool |
 | Task and todo tracking | `npm:@leo-alvarenga/pi-todo-list` | `todo` tool with `blockedBy` dependencies and `Alt+T` panel |
-| Image pasting | Built-in Pi 1.8.0 + `extensions/pasted-image-chips.ts` | Collapses pasted image paths (including Rex uploads) to `[pasted image N]` and attaches `ImageContent` directly |
 
-On a headless VM accessed through Rex, paste images with your local terminal paste shortcut (`Cmd+V`) or drag and drop; Rex uploads the file via `com.superlogical.terminal.upload_begin` and pastes its remote path, which `extensions/pasted-image-chips.ts` collapses in the editor to `[pasted image 1]` and attaches directly as an `ImageContent` block on submit. Local Linux `Ctrl+V` clipboard capture (`app.clipboard.pasteImage`) only applies when running inside a local Wayland (`wl-paste`) or X11 (`xclip`) desktop session.
+On a headless VM accessed through Rex, paste images with your local paste shortcut (`Cmd+V`) or drag and drop. Rex uploads the file via `com.superlogical.terminal.upload_begin` and pastes its remote path, which `extensions/pasted-image-chips.ts` collapses in the editor to `[pasted image 1]` and attaches directly as an `ImageContent` block on submit. Local Linux `Ctrl+V` clipboard capture (`app.clipboard.pasteImage`) applies only inside a local Wayland (`wl-paste`) or X11 (`xclip`) session.
 
 ## Performance and token efficiency
 
