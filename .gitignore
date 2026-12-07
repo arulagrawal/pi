@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.audit/
+*.log
+.env
+.env.local
+cpa.json
+auth.json

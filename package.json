@@ -1,0 +1,28 @@
+{
+  "name": "arul-pi-config",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Custom Pi coding agent configuration: ban-safe CLIProxyAPI provider with dynamic model polling, Antigravity thin client, poteto and plan modes, custom statusline, and vetted community extensions.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/cpa-provider.ts",
+      "./extensions/poteto-mode.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "install:agent": "bash ./scripts/install.sh",
+    "verify": "bash ./scripts/verify.sh"
+  }
+}
