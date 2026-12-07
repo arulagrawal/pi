@@ -115,3 +115,5 @@ Include `--live` to run real tool-call smoke tests against `claude-bridge`, `cpa
 ```bash
 bash ./scripts/verify.sh --live
 ```
+
+The suite has two layers. `test/*-glue.test.ts` drives each extension through a fake `ExtensionAPI` and `ExtensionContext` ([test/support/fake-pi.ts](test/support/fake-pi.ts)), covering command routing, footer rendering, quota persistence, picker keystrokes, image chips, and CPA ToS blocking. Those tests import extension modules, so [test/support/pi-runtime.ts](test/support/pi-runtime.ts) links the installed pi packages into the gitignored `node_modules` on first use. Set `PI_CODING_AGENT_PACKAGE` when pi lives outside the default locations.
