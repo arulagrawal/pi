@@ -86,7 +86,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	}
 
 	function setAgyPlanModeActive(enable: boolean): void {
-		pi.sendUserMessage(enable ? "/agy agent-mode plan" : "/agy agent-mode auto", {
+		pi.sendUserMessage(enable ? "/agy agent-mode plan" : "/agy agent-mode accept-edits", {
 			expandPromptTemplates: true,
 		});
 	}
@@ -332,7 +332,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 			if (!existsSync(agyConfigPath)) return;
 			const parsed = JSON.parse(readFileSync(agyConfigPath, "utf8")) as Record<string, unknown>;
 			if (parsed.agyExecutionMode === "plan") {
-				parsed.agyExecutionMode = "auto";
+				parsed.agyExecutionMode = "accept-edits";
 				writeFileSync(agyConfigPath, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
 			}
 		} catch {

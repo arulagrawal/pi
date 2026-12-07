@@ -21,7 +21,7 @@ For Codex models in Pi, run `/login openai-codex` inside Pi (official built-in C
 
 Pass `--force` to `scripts/install.sh` to overwrite `~/.pi/agent/AGENTS.md`, `~/.pi/agent/keybindings.json`, and `~/.pi/agent/antigravity.json` with the templates in `config/`.
 
-Auto-approve is enabled across providers by default: [config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "auto"`, [config/settings.json](config/settings.json) sets `"defaultProjectTrust": "always"`, Pi core runs built-in tools without per-file prompts for `claude-bridge`, `openai-codex`, `cpa-deepseek`, and `cpa-zlm`, and `codex-plugin-pi` defaults to `approvalPolicy: "never"`.
+Auto-approve is enabled across providers by default: [config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "accept-edits"` (the highest non-prompting mode advertised by `agy acp`; `"auto"` is not advertised over ACP and falls back to `"default"`), [config/settings.json](config/settings.json) sets `"defaultProjectTrust": "always"`, Pi core runs built-in tools without per-file prompts for `claude-bridge`, `openai-codex`, `cpa-deepseek`, and `cpa-zlm`, and `codex-plugin-pi` defaults to `approvalPolicy: "never"`.
 
 ## Providers and model polling
 
