@@ -61,9 +61,9 @@ Configured in [config/pi-statusline.json](config/pi-statusline.json) via `npm:@n
 | Cache-aware compaction | `npm:pi-cached-compaction` | Reuses existing prompt cache during `/compact` |
 | Ask user questions | `npm:pi-ask-question-lite` | Structured single/multi-select `ask` tool |
 | Task and todo tracking | `npm:@leo-alvarenga/pi-todo-list` | `todo` tool with `blockedBy` dependencies and `Alt+T` panel |
-| Image pasting | Built-in Pi 1.8.0 | `Ctrl+V` (`Alt+V` on WSL/Windows), `images.autoResize: true` |
+| Image pasting | Built-in Pi 1.8.0 + `extensions/pasted-image-chips.ts` | Collapses pasted image paths (including Rex uploads) to `[pasted image N]` and attaches `ImageContent` directly |
 
-On a headless VM accessed through Rex, paste images with your local terminal paste shortcut (`Cmd+V`) or drag and drop; Rex uploads the file via `com.superlogical.terminal.upload_begin` and pastes its remote path, which Pi reads directly. Local Linux `Ctrl+V` clipboard capture (`app.clipboard.pasteImage`) only applies when running inside a local Wayland (`wl-paste`) or X11 (`xclip`) desktop session.
+On a headless VM accessed through Rex, paste images with your local terminal paste shortcut (`Cmd+V`) or drag and drop; Rex uploads the file via `com.superlogical.terminal.upload_begin` and pastes its remote path, which `extensions/pasted-image-chips.ts` collapses in the editor to `[pasted image 1]` and attaches directly as an `ImageContent` block on submit. Local Linux `Ctrl+V` clipboard capture (`app.clipboard.pasteImage`) only applies when running inside a local Wayland (`wl-paste`) or X11 (`xclip`) desktop session.
 
 ## Performance and token efficiency
 
