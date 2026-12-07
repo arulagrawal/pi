@@ -19,7 +19,9 @@ export CPA_OSS_API_KEY="sk-cpa-..."
 
 For Codex models in Pi, run `/login openai-codex` inside Pi (official built-in ChatGPT Codex sign-in) and `codex login` in your shell if you want `/codex-review` and `/codex-rescue` from `codex-plugin-pi`. For Claude, ensure `claude auth login` is active locally. For Antigravity/Gemini, ensure `agy` is logged in locally.
 
-Pass `--force` to `scripts/install.sh` to overwrite `~/.pi/agent/AGENTS.md` with the template in `config/`.
+Pass `--force` to `scripts/install.sh` to overwrite `~/.pi/agent/AGENTS.md`, `~/.pi/agent/keybindings.json`, and `~/.pi/agent/antigravity.json` with the templates in `config/`.
+
+Auto-approve is enabled across providers by default: [config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "auto"`, [config/settings.json](config/settings.json) sets `"defaultProjectTrust": "always"`, Pi core runs built-in tools without per-file prompts for `claude-bridge`, `openai-codex`, `cpa-deepseek`, and `cpa-zlm`, and `codex-plugin-pi` defaults to `approvalPolicy: "never"`.
 
 ## Providers and model polling
 

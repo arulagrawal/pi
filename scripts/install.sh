@@ -82,6 +82,7 @@ EOF
 
 copy_if_missing_or_force "$REPO_DIR/config/AGENTS.md" "$AGENT_DIR/AGENTS.md"
 copy_if_missing_or_force "$REPO_DIR/config/keybindings.json" "$AGENT_DIR/keybindings.json"
+copy_if_missing_or_force "$REPO_DIR/config/antigravity.json" "$AGENT_DIR/antigravity.json"
 
 if [[ ! -e "$AGENT_DIR/cpa.json" ]]; then
   if [[ -n "${CPA_BASE_URL:-}" && ( -n "${CPA_PRIMARY_API_KEY:-}" || -n "${CPA_API_KEY:-}" || -n "${CPA_OSS_API_KEY:-}" ) ]]; then
