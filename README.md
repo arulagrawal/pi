@@ -63,7 +63,7 @@ Configured in [config/pi-statusline.json](config/pi-statusline.json) via `npm:@n
 | Task and todo tracking | `npm:@leo-alvarenga/pi-todo-list` | `todo` tool with `blockedBy` dependencies and `Alt+T` panel |
 | Image pasting | Built-in Pi 1.8.0 | `Ctrl+V` (`Alt+V` on WSL/Windows), `images.autoResize: true` |
 
-On Linux, native clipboard image pasting requires `wl-paste` (Wayland) or `xclip` (X11).
+On a headless VM accessed through Rex, paste images with your local terminal paste shortcut (`Cmd+V`) or drag and drop; Rex uploads the file via `com.superlogical.terminal.upload_begin` and pastes its remote path, which Pi reads directly. Local Linux `Ctrl+V` clipboard capture (`app.clipboard.pasteImage`) only applies when running inside a local Wayland (`wl-paste`) or X11 (`xclip`) desktop session.
 
 ## Performance and token efficiency
 
