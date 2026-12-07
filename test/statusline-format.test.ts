@@ -23,6 +23,7 @@ const PLAIN_STYLER: StatuslineStyler = {
 test("resolveDisplayMode prefers plan over poteto over normal", () => {
 	assert.equal(resolveDisplayMode(new Map()), "normal");
 	assert.equal(resolveDisplayMode(new Map([["mode", "mode: poteto"]])), "poteto");
+	assert.equal(resolveDisplayMode(new Map([["mode", "mode: plan"]])), "plan");
 	assert.equal(
 		resolveDisplayMode(new Map([["mode", "mode: poteto"], ["plan-mode", "plan"]])),
 		"plan",

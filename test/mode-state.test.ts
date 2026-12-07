@@ -7,6 +7,7 @@ import {
 	nextCycleMode,
 	parseAgentMode,
 	parseEffortLevel,
+	selectPlanBackend,
 } from "../src/mode-state.ts";
 
 test("parseAgentMode accepts canonical and alias inputs", () => {
@@ -52,8 +53,16 @@ test("isPlanModeEnabledInEntries reads latest plan-mode-state entry", () => {
 	);
 });
 
+test("selectPlanBackend routes antigravity to agy-native and others to pi-plan-mode", () => {
+	assert.equal(selectPlanBackend("antigravity"), "agy-native");
+	assert.equal(selectPlanBackend("claude-bridge"), "pi-plan-mode");
+	assert.equal(selectPlanBackend("openai-codex"), "pi-plan-mode");
+	assert.equal(selectPlanBackend(undefined), "pi-plan-mode");
+});
+
 test("formatModeStatusText returns concise statusline label", () => {
 	assert.equal(formatModeStatusText("normal"), "mode: normal");
+	assert.equal(formatModeStatusText("plan"), "mode: plan");
 	assert.equal(formatModeStatusText("poteto"), "mode: poteto");
 });
 

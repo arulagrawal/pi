@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
@@ -17,6 +17,7 @@ import {
 	nextCycleMode,
 	parseAgentMode,
 	parseEffortLevel,
+	selectPlanBackend,
 	type AgentMode,
 	type CycleMode,
 	type EffortLevel,
@@ -46,6 +47,7 @@ function findPotetoSkillPath(agentDir: string): string | undefined {
 export default function potetoModeExtension(pi: ExtensionAPI): void {
 	const agentDir = getAgentDir();
 	let activeMode: AgentMode = "normal";
+	let agyPlanActive = false;
 	let pstackSkillPath = findPotetoSkillPath(agentDir);
 
 	pi.registerFlag("poteto", {
@@ -55,7 +57,8 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	});
 
 	function syncStatus(ctx: ExtensionContext): void {
-		ctx.ui.setStatus(MODE_STATUS_KEY, formatModeStatusText(activeMode));
+		const displayed: CycleMode = agyPlanActive ? "plan" : activeMode;
+		ctx.ui.setStatus(MODE_STATUS_KEY, formatModeStatusText(displayed));
 	}
 
 	function persistMode(): void {
@@ -67,14 +70,23 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	}
 
 	function currentCycleMode(ctx: ExtensionContext): CycleMode {
+		if (selectPlanBackend(ctx.model?.provider) === "agy-native") {
+			return agyPlanActive ? "plan" : activeMode;
+		}
 		if (isPlanModeEnabledInEntries(ctx.sessionManager.getBranch())) {
 			return "plan";
 		}
 		return activeMode;
 	}
 
-	function setPlanModeActive(enable: boolean): void {
+	function setPiPlanModeActive(enable: boolean): void {
 		pi.sendUserMessage(enable ? "/plan start" : "/plan off", {
+			expandPromptTemplates: true,
+		});
+	}
+
+	function setAgyPlanModeActive(enable: boolean): void {
+		pi.sendUserMessage(enable ? "/agy agent-mode plan" : "/agy agent-mode auto", {
 			expandPromptTemplates: true,
 		});
 	}
@@ -103,20 +115,47 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	}
 
 	function transitionToCycleMode(target: CycleMode, ctx: ExtensionContext): void {
-		const wasPlan = isPlanModeEnabledInEntries(ctx.sessionManager.getBranch());
+		const backend = selectPlanBackend(ctx.model?.provider);
+
+		if (backend === "agy-native") {
+			if (target === "plan") {
+				if (activeMode !== "normal") {
+					applyMode("normal", ctx, false);
+				}
+				if (!agyPlanActive) {
+					agyPlanActive = true;
+					syncStatus(ctx);
+					setAgyPlanModeActive(true);
+				}
+				return;
+			}
+
+			if (agyPlanActive) {
+				agyPlanActive = false;
+				setAgyPlanModeActive(false);
+			}
+			applyMode(target, ctx, true);
+			return;
+		}
+
+		if (agyPlanActive) {
+			agyPlanActive = false;
+		}
+
+		const wasPiPlan = isPlanModeEnabledInEntries(ctx.sessionManager.getBranch());
 
 		if (target === "plan") {
 			if (activeMode !== "normal") {
 				applyMode("normal", ctx, false);
 			}
-			if (!wasPlan) {
-				setPlanModeActive(true);
+			if (!wasPiPlan) {
+				setPiPlanModeActive(true);
 			}
 			return;
 		}
 
-		if (wasPlan) {
-			setPlanModeActive(false);
+		if (wasPiPlan) {
+			setPiPlanModeActive(false);
 		}
 		applyMode(target, ctx, true);
 	}
@@ -281,6 +320,23 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		}
 
 		activeMode = restoredMode;
+		agyPlanActive = false;
 		syncStatus(ctx);
+	});
+
+	pi.on("session_shutdown", () => {
+		if (!agyPlanActive) return;
+		agyPlanActive = false;
+		const agyConfigPath = join(agentDir, "antigravity.json");
+		try {
+			if (!existsSync(agyConfigPath)) return;
+			const parsed = JSON.parse(readFileSync(agyConfigPath, "utf8")) as Record<string, unknown>;
+			if (parsed.agyExecutionMode === "plan") {
+				parsed.agyExecutionMode = "auto";
+				writeFileSync(agyConfigPath, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+			}
+		} catch {
+			// Best-effort cleanup on shutdown.
+		}
 	});
 }

@@ -1,5 +1,10 @@
 export type AgentMode = "normal" | "poteto";
 export type CycleMode = "normal" | "plan" | "poteto";
+export type PlanBackend = "pi-plan-mode" | "agy-native";
+
+export function selectPlanBackend(providerId: string | undefined): PlanBackend {
+	return providerId === "antigravity" ? "agy-native" : "pi-plan-mode";
+}
 
 export const EFFORT_LEVELS = [
 	"off",
@@ -69,8 +74,8 @@ export function isPlanModeEnabledInEntries(entries: readonly unknown[]): boolean
 	return enabled;
 }
 
-export function formatModeStatusText(mode: AgentMode): string {
-	return mode === "poteto" ? "mode: poteto" : "mode: normal";
+export function formatModeStatusText(mode: CycleMode): string {
+	return `mode: ${mode}`;
 }
 
 export function buildPotetoPromptBlock(skillPath?: string): string {

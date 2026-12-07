@@ -44,6 +44,9 @@ export function resolveDisplayMode(extensionStatuses: ReadonlyMap<string, string
 		return "plan";
 	}
 	const modeStatus = extensionStatuses.get("mode")?.toLowerCase() ?? "";
+	if (modeStatus.includes("plan")) {
+		return "plan";
+	}
 	if (modeStatus.includes("poteto")) {
 		return "poteto";
 	}
