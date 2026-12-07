@@ -54,7 +54,9 @@ test("formatContextPercent maps thresholds cleanly", () => {
 	assert.deepEqual(formatContextPercent(92), { label: "92%", severity: "error" });
 });
 
-test("formatMinimalStatusline renders compact single-line summary", () => {
+test("formatMinimalStatusline renders compact single-line summary with optional 5h/wk quota", () => {
+	const baseMs = 1_700_000_000_000;
+	const baseSec = baseMs / 1000;
 	const line = formatMinimalStatusline(
 		{
 			cwd: "/home/arul/repos/pi",
@@ -64,8 +66,18 @@ test("formatMinimalStatusline renders compact single-line summary", () => {
 			thinkingLevel: "medium",
 			mode: "poteto",
 			contextPercent: 12.6,
+			nowMs: baseMs,
+			quota: {
+				providerId: "claude",
+				capturedAtMs: baseMs,
+				fiveHour: { usedPercent: 32, resetsAt: baseSec + 2 * 3600 + 24 * 60 },
+				weekly: { usedPercent: 27, resetsAt: baseSec + 5 * 86400 },
+			},
 		},
 		PLAIN_STYLER,
 	);
-	assert.equal(line, "● pi (main*) | claude-sonnet-5-5 (medium) POTETO | ctx 13%");
+	assert.equal(
+		line,
+		"● pi (main*) | claude-sonnet-5-5 (medium) POTETO | 5h 32% (2h24m) · wk 27% (5d) · ctx 13%",
+	);
 });

@@ -48,12 +48,13 @@ Run `/cpa-refresh` in Pi to re-poll `/v1/models` live. Run `/cpa-status` to insp
 Provided by [extensions/minimal-statusline.ts](extensions/minimal-statusline.ts), [extensions/pasted-image-chips.ts](extensions/pasted-image-chips.ts), and [extensions/minimal-tool-calls.ts](extensions/minimal-tool-calls.ts). The editor displays a `>` prompt prefix, tool calls render as unboxed single lines (`● Ran (...)`, `● Read (...)`) with `Ctrl+O` to expand full output, and the single-line footer renders without background pills:
 
 ```text
-● pi (main*) | claude-sonnet-5-5 (medium) NORMAL | ctx 0%
+● pi (main*) | claude-sonnet-5-5 (medium) NORMAL | 5h 32% (2h24m) · wk 27% (5d) · ctx 0%
 ```
 
 - Colored dot and uppercase mode badge (`NORMAL`, `POTETO`, or `PLAN`).
 - Short directory name and compact Git branch plus dirty/ahead/behind markers (`+` staged, `*` modified/untracked, `↑n`/`↓n`).
 - Active model and reasoning effort.
+- 5-hour and weekly subscription usage plus reset timers where supported (`claude-bridge` via passive `after_provider_response` rate-limit headers from Claude Code SDK; `openai-codex` via response headers and `wham/usage` when signed in with `/login openai-codex`; omitted for `antigravity` because `agy acp` does not expose subscription quota over ACP). Run `/usage` to inspect details.
 - Context used percentage (green under 70%, warning 70%–89%, error 90%+).
 
 ## Installed capabilities

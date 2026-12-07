@@ -1,4 +1,10 @@
 import { basename } from "node:path";
+import {
+	formatResetDuration,
+	settleExpiredQuotaWindows,
+	type ProviderQuotaSnapshot,
+	type QuotaWindow,
+} from "./quota-usage.ts";
 
 export type DisplayMode = "normal" | "poteto" | "plan";
 
@@ -18,6 +24,8 @@ export interface StatuslineSnapshot {
 	readonly thinkingLevel?: string;
 	readonly mode: DisplayMode;
 	readonly contextPercent: number | null;
+	readonly quota?: ProviderQuotaSnapshot;
+	readonly nowMs?: number;
 }
 
 export interface StatuslineStyler {
@@ -106,11 +114,33 @@ export function formatContextPercent(percent: number | null): {
 	return { label: `${value}%`, severity };
 }
 
+function stylePercent(percent: number, style: StatuslineStyler): string {
+	const rounded = Math.max(0, Math.round(percent));
+	const label = `${rounded}%`;
+	if (rounded >= 90) return style.bold(style.error(label));
+	if (rounded >= 70) return style.bold(style.warning(label));
+	return style.bold(style.success(label));
+}
+
+function formatQuotaWindowChip(
+	prefix: string,
+	win: QuotaWindow,
+	nowMs: number,
+	style: StatuslineStyler,
+): string {
+	const pct = stylePercent(win.usedPercent, style);
+	const reset = win.resetsAt !== undefined ? formatResetDuration(win.resetsAt, nowMs) : undefined;
+	return reset
+		? `${style.muted(prefix)} ${pct} ${style.dim(`(${reset})`)}`
+		: `${style.muted(prefix)} ${pct}`;
+}
+
 export function formatMinimalStatusline(
 	snapshot: StatuslineSnapshot,
 	style: StatuslineStyler,
 ): string {
 	const sep = style.dim(" | ");
+	const dotSep = style.dim(" · ");
 
 	const modeDot =
 		snapshot.mode === "plan"
@@ -136,6 +166,18 @@ export function formatMinimalStatusline(
 	const effortSuffix = snapshot.thinkingLevel ? ` (${snapshot.thinkingLevel})` : "";
 	const middlePart = `${style.accent(`${modelText}${effortSuffix}`)} ${modeLabel}`;
 
+	const rightSegments: string[] = [];
+	if (snapshot.quota) {
+		const nowMs = snapshot.nowMs ?? Date.now();
+		const settled = settleExpiredQuotaWindows(snapshot.quota, nowMs);
+		if (settled.fiveHour) {
+			rightSegments.push(formatQuotaWindowChip("5h", settled.fiveHour, nowMs, style));
+		}
+		if (settled.weekly) {
+			rightSegments.push(formatQuotaWindowChip("wk", settled.weekly, nowMs, style));
+		}
+	}
+
 	const ctxInfo = formatContextPercent(snapshot.contextPercent);
 	const ctxValue =
 		ctxInfo.severity === "error"
@@ -143,7 +185,7 @@ export function formatMinimalStatusline(
 			: ctxInfo.severity === "warning"
 				? style.bold(style.warning(ctxInfo.label))
 				: style.bold(style.success(ctxInfo.label));
-	const rightPart = `${style.muted("ctx")} ${ctxValue}`;
+	rightSegments.push(`${style.muted("ctx")} ${ctxValue}`);
 
-	return `${leftPart}${sep}${middlePart}${sep}${rightPart}`;
+	return `${leftPart}${sep}${middlePart}${sep}${rightSegments.join(dotSep)}`;
 }
