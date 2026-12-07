@@ -1,6 +1,7 @@
 export type CpaProviderId = "cpa-claude" | "cpa-codex" | "cpa-deepseek" | "cpa-zlm";
 export type CpaKeySlot = "primary" | "oss";
 export type CpaWireApi = "anthropic-messages" | "openai-responses" | "openai-completions";
+export type BlockedTosFamily = "antigravity" | "claude" | "codex";
 
 export interface CpaConfig {
 	readonly baseUrl: string;
@@ -9,7 +10,15 @@ export interface CpaConfig {
 		readonly oss?: string;
 	};
 	readonly allowAntigravityProxy: boolean;
+	readonly allowClaudeProxy: boolean;
+	readonly allowCodexProxy: boolean;
 	readonly pollTimeoutMs: number;
+}
+
+export interface CpaRoutingPolicy {
+	readonly allowAntigravityProxy: boolean;
+	readonly allowClaudeProxy: boolean;
+	readonly allowCodexProxy: boolean;
 }
 
 export interface RawCpaModelEntry {
@@ -27,6 +36,7 @@ export type ClassifiedCpaModel =
 	  }
 	| {
 			readonly kind: "blocked_tos";
+			readonly family: BlockedTosFamily;
 			readonly raw: RawCpaModelEntry;
 			readonly reason: string;
 	  }
@@ -188,11 +198,20 @@ export function parseCpaConfig(
 
 	if (!primary && !oss) return undefined;
 
-	const envAllowAgy = trimNonEmpty(env.CPA_ALLOW_ANTIGRAVITY_PROXY);
-	const allowAntigravityProxy =
-		envAllowAgy !== undefined
-			? envAllowAgy === "1" || envAllowAgy.toLowerCase() === "true"
-			: file.allowAntigravityProxy === true;
+	const parseBoolFlag = (envVal: string | undefined, fileVal: unknown): boolean => {
+		const trimmed = trimNonEmpty(envVal);
+		if (trimmed !== undefined) {
+			return trimmed === "1" || trimmed.toLowerCase() === "true";
+		}
+		return fileVal === true;
+	};
+
+	const allowAntigravityProxy = parseBoolFlag(
+		env.CPA_ALLOW_ANTIGRAVITY_PROXY,
+		file.allowAntigravityProxy,
+	);
+	const allowClaudeProxy = parseBoolFlag(env.CPA_ALLOW_CLAUDE_PROXY, file.allowClaudeProxy);
+	const allowCodexProxy = parseBoolFlag(env.CPA_ALLOW_CODEX_PROXY, file.allowCodexProxy);
 
 	const rawTimeout = typeof file.pollTimeoutMs === "number" ? file.pollTimeoutMs : DEFAULT_POLL_TIMEOUT_MS;
 	const pollTimeoutMs = Number.isFinite(rawTimeout) && rawTimeout >= 1_000 && rawTimeout <= 60_000
@@ -203,6 +222,8 @@ export function parseCpaConfig(
 		baseUrl: normalizeBaseUrl(rawBaseUrl),
 		keys: { primary, oss },
 		allowAntigravityProxy,
+		allowClaudeProxy,
+		allowCodexProxy,
 		pollTimeoutMs,
 	};
 }
@@ -241,15 +262,16 @@ function isNonChatModelId(lowerId: string): string | undefined {
 
 export function classifyCpaModel(
 	raw: RawCpaModelEntry,
-	options: { readonly allowAntigravityProxy: boolean },
+	policy: CpaRoutingPolicy,
 ): ClassifiedCpaModel {
 	const owner = raw.ownedBy.toLowerCase();
 	const lowerId = raw.id.toLowerCase();
 
 	if (owner === "antigravity" || owner.includes("google") || lowerId.startsWith("gemini-")) {
-		if (!options.allowAntigravityProxy) {
+		if (!policy.allowAntigravityProxy) {
 			return {
 				kind: "blocked_tos",
+				family: "antigravity",
 				raw,
 				reason: "Excluded from CPA proxy per Google Antigravity ToS; use local agy via pi-antigravity-thin-client.",
 			};
@@ -267,10 +289,26 @@ export function classifyCpaModel(
 	}
 
 	if (owner === "anthropic" || lowerId.startsWith("claude-")) {
+		if (!policy.allowClaudeProxy) {
+			return {
+				kind: "blocked_tos",
+				family: "claude",
+				raw,
+				reason: "Excluded from CPA proxy per Anthropic subscription terms; use local Claude Code via pi-claude-bridge.",
+			};
+		}
 		return { kind: "routed", providerId: "cpa-claude", keySlot: "primary", raw };
 	}
 
 	if (owner === "openai" || lowerId.startsWith("gpt-") || lowerId.startsWith("o1") || lowerId.startsWith("o3") || lowerId.startsWith("o4") || lowerId.includes("codex")) {
+		if (!policy.allowCodexProxy) {
+			return {
+				kind: "blocked_tos",
+				family: "codex",
+				raw,
+				reason: "Excluded from CPA proxy per OpenAI subscription terms; use Pi /login openai-codex or codex-plugin-pi.",
+			};
+		}
 		return { kind: "routed", providerId: "cpa-codex", keySlot: "primary", raw };
 	}
 
@@ -330,7 +368,7 @@ export interface CpaResolvedModel {
 
 export interface CpaCatalogPartition {
 	readonly byProvider: Readonly<Record<CpaProviderId, CpaResolvedModel[]>>;
-	readonly blockedTos: readonly RawCpaModelEntry[];
+	readonly blockedTos: readonly { readonly family: BlockedTosFamily; readonly raw: RawCpaModelEntry }[];
 	readonly skipped: readonly { readonly raw: RawCpaModelEntry; readonly reason: string }[];
 }
 
@@ -377,7 +415,7 @@ function mergeCompat(
 export function buildCpaCatalogPartition(
 	rawEntries: readonly RawCpaModelEntry[],
 	builtinCatalog: readonly BuiltinModelMetadata[],
-	options: { readonly allowAntigravityProxy: boolean },
+	policy: CpaRoutingPolicy,
 ): CpaCatalogPartition {
 	const byProviderAndId = new Map<string, BuiltinModelMetadata>();
 	const byLowerId = new Map<string, BuiltinModelMetadata>();
@@ -395,16 +433,23 @@ export function buildCpaCatalogPartition(
 		"cpa-deepseek": [],
 		"cpa-zlm": [],
 	};
-	const blockedTos: RawCpaModelEntry[] = [];
+	const blockedTos: { family: BlockedTosFamily; raw: RawCpaModelEntry }[] = [];
 	const skipped: { raw: RawCpaModelEntry; reason: string }[] = [];
 
 	const seenLowerPerProvider = new Map<CpaProviderId, Set<string>>();
 	for (const id of CPA_PROVIDER_IDS) seenLowerPerProvider.set(id, new Set());
 
-	for (const raw of rawEntries) {
-		const classified = classifyCpaModel(raw, options);
+	const orderedRaw = [...rawEntries].sort((a, b) => {
+		const aLower = a.id === a.id.toLowerCase() ? 0 : 1;
+		const bLower = b.id === b.id.toLowerCase() ? 0 : 1;
+		if (aLower !== bLower) return aLower - bLower;
+		return a.id.localeCompare(b.id);
+	});
+
+	for (const raw of orderedRaw) {
+		const classified = classifyCpaModel(raw, policy);
 		if (classified.kind === "blocked_tos") {
-			blockedTos.push(classified.raw);
+			blockedTos.push({ family: classified.family, raw: classified.raw });
 			continue;
 		}
 		if (classified.kind === "skipped_non_chat") {

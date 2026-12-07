@@ -150,13 +150,29 @@ export default async function cpaProviderExtension(pi: ExtensionAPI): Promise<vo
 		return parseCpaConfig(fileJson, process.env);
 	}
 
+	function routingPolicy(config: CpaConfig) {
+		return {
+			allowAntigravityProxy: config.allowAntigravityProxy,
+			allowClaudeProxy: config.allowClaudeProxy,
+			allowCodexProxy: config.allowCodexProxy,
+		};
+	}
+
+	function formatBlockedSummary(partition: CpaCatalogPartition): string {
+		const counts = { antigravity: 0, claude: 0, codex: 0 };
+		for (const item of partition.blockedTos) {
+			counts[item.family]++;
+		}
+		return `antigravity:${counts.antigravity} claude:${counts.claude} codex:${counts.codex}`;
+	}
+
 	async function syncCatalog(signal?: AbortSignal): Promise<CpaCatalogPartition | undefined> {
 		const config = resolveCurrentConfig();
 		activeConfig = config;
 		if (!config) {
 			lastPartition = undefined;
 			lastSyncSource = "none";
-			lastSyncError = `No CPA config found. Set CPA_BASE_URL + CPA_PRIMARY_API_KEY/CPA_OSS_API_KEY or create ${configPath}.`;
+			lastSyncError = `No CPA config found. Set CPA_BASE_URL + CPA_OSS_API_KEY (or CPA_PRIMARY_API_KEY) or create ${configPath}.`;
 			return undefined;
 		}
 
@@ -179,9 +195,7 @@ export default async function cpaProviderExtension(pi: ExtensionAPI): Promise<vo
 			return undefined;
 		}
 
-		const partition = buildCpaCatalogPartition(rawEntries, builtinCatalog, {
-			allowAntigravityProxy: config.allowAntigravityProxy,
-		});
+		const partition = buildCpaCatalogPartition(rawEntries, builtinCatalog, routingPolicy(config));
 		lastPartition = partition;
 		registerPartitionProviders(config, partition);
 		return partition;
@@ -209,9 +223,7 @@ export default async function cpaProviderExtension(pi: ExtensionAPI): Promise<vo
 					if (refreshed.length > 0) {
 						writeCachedEntries(cachePath, config.baseUrl, refreshed);
 					}
-					const nextPartition = buildCpaCatalogPartition(refreshed, builtinCatalog, {
-						allowAntigravityProxy: config.allowAntigravityProxy,
-					});
+					const nextPartition = buildCpaCatalogPartition(refreshed, builtinCatalog, routingPolicy(config));
 					lastPartition = nextPartition;
 					lastSyncSource = "live";
 					lastSyncError = undefined;
@@ -231,9 +243,11 @@ export default async function cpaProviderExtension(pi: ExtensionAPI): Promise<vo
 				ctx.ui.notify(lastSyncError ?? "CLIProxyAPI refresh returned no models.", "warning");
 				return;
 			}
-			const summary = CPA_PROVIDER_IDS.map((id: CpaProviderId) => `${id}:${partition.byProvider[id].length}`).join(" ");
+			const active = CPA_PROVIDER_IDS.filter((id: CpaProviderId) => partition.byProvider[id].length > 0)
+				.map((id: CpaProviderId) => `${id}:${partition.byProvider[id].length}`)
+				.join(" ");
 			ctx.ui.notify(
-				`CLIProxyAPI synced (${lastSyncSource}) from ${activeConfig.baseUrl}: ${summary} (${partition.blockedTos.length} antigravity excluded -> use agy)`,
+				`CLIProxyAPI synced (${lastSyncSource}) from ${activeConfig.baseUrl}: ${active || "none"} (ToS-excluded ${formatBlockedSummary(partition)})`,
 				"info",
 			);
 		},
@@ -252,11 +266,11 @@ export default async function cpaProviderExtension(pi: ExtensionAPI): Promise<vo
 				const count = lastPartition?.byProvider[id].length ?? 0;
 				return `${id} (${spec.api}, key=${spec.keySlot}:${hasKey ? "set" : "missing"}): ${count}`;
 			});
-			const blocked = lastPartition?.blockedTos.length ?? 0;
+			const blockedSummary = lastPartition ? formatBlockedSummary(lastPartition) : "none";
 			const lines = [
 				`CPA Endpoint: ${activeConfig.baseUrl} (${lastSyncSource})`,
 				...counts,
-				`Antigravity proxy models excluded: ${blocked} (routed locally via pi-antigravity-thin-client / agy acp)`,
+				`ToS-excluded proxy models: ${blockedSummary} (use pi-antigravity-thin-client, pi-claude-bridge, and /login openai-codex + codex-plugin-pi)`,
 			];
 			if (lastSyncError) lines.push(`Last poll warning: ${lastSyncError}`);
 			ctx.ui.notify(lines.join("\n"), "info");

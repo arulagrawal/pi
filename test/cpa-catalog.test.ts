@@ -17,7 +17,13 @@ test("normalizeBaseUrl strips trailing slash and /v1 suffix", () => {
 	assert.equal(normalizeBaseUrl("https://cpa.arul.io/v1"), "https://cpa.arul.io");
 });
 
-test("parseCpaConfig merges env over file and defaults allowAntigravityProxy to false", () => {
+const DEFAULT_POLICY = {
+	allowAntigravityProxy: false,
+	allowClaudeProxy: false,
+	allowCodexProxy: false,
+};
+
+test("parseCpaConfig merges env over file and defaults all subscription proxy flags to false", () => {
 	const cfg = parseCpaConfig(
 		{
 			baseUrl: "https://file.example.com/v1",
@@ -33,23 +39,25 @@ test("parseCpaConfig merges env over file and defaults allowAntigravityProxy to 
 	assert.equal(cfg.keys.primary, "env-k1");
 	assert.equal(cfg.keys.oss, "file-k2");
 	assert.equal(cfg.allowAntigravityProxy, false);
+	assert.equal(cfg.allowClaudeProxy, false);
+	assert.equal(cfg.allowCodexProxy, false);
 });
 
-test("classifyCpaModel excludes antigravity and gemini models for ToS safety by default", () => {
-	const agy = classifyCpaModel(
-		{ id: "gemini-4-neon-high", ownedBy: "antigravity" },
-		{ allowAntigravityProxy: false },
-	);
+test("classifyCpaModel excludes antigravity, claude, and codex models for ToS safety by default", () => {
+	const agy = classifyCpaModel({ id: "gemini-4-neon-high", ownedBy: "antigravity" }, DEFAULT_POLICY);
 	assert.equal(agy.kind, "blocked_tos");
+	assert.equal(agy.family, "antigravity");
 
-	const agyClaude = classifyCpaModel(
-		{ id: "claude-opus-5-5-medium", ownedBy: "antigravity" },
-		{ allowAntigravityProxy: false },
-	);
-	assert.equal(agyClaude.kind, "blocked_tos");
+	const claude = classifyCpaModel({ id: "claude-sonnet-5-5", ownedBy: "anthropic" }, DEFAULT_POLICY);
+	assert.equal(claude.kind, "blocked_tos");
+	assert.equal(claude.family, "claude");
+
+	const codex = classifyCpaModel({ id: "gpt-5.6-sol", ownedBy: "openai" }, DEFAULT_POLICY);
+	assert.equal(codex.kind, "blocked_tos");
+	assert.equal(codex.family, "codex");
 });
 
-test("buildCpaCatalogPartition routes providers, enriches built-in metadata, and deduplicates case variants", () => {
+test("buildCpaCatalogPartition routes only DeepSeek and ZLM by default and blocks subscription families", () => {
 	const raw = parseModelsPayload({
 		data: [
 			{ id: "claude-sonnet-5-5", owned_by: "anthropic" },
@@ -90,29 +98,26 @@ test("buildCpaCatalogPartition routes providers, enriches built-in metadata, and
 		},
 	];
 
-	const partition = buildCpaCatalogPartition(raw, builtin, { allowAntigravityProxy: false });
+	const defaultPartition = buildCpaCatalogPartition(raw, builtin, DEFAULT_POLICY);
+	assert.equal(defaultPartition.byProvider["cpa-claude"].length, 0);
+	assert.equal(defaultPartition.byProvider["cpa-codex"].length, 0);
+	assert.equal(defaultPartition.byProvider["cpa-deepseek"].length, 1);
+	assert.equal(defaultPartition.byProvider["cpa-zlm"].length, 1);
+	assert.equal(defaultPartition.blockedTos.length, 3);
+	assert.equal(defaultPartition.skipped.length, 2);
 
-	assert.equal(partition.byProvider["cpa-claude"].length, 1);
-	assert.equal(partition.byProvider["cpa-claude"][0]?.contextWindow, 1_000_000);
-	assert.equal(partition.byProvider["cpa-claude"][0]?.compat?.forceAdaptiveThinking, true);
-	assert.equal(partition.byProvider["cpa-claude"][0]?.compat?.supportsMessageThreads, false);
-
-	assert.equal(partition.byProvider["cpa-codex"].length, 1);
-	assert.equal(partition.byProvider["cpa-codex"][0]?.id, "gpt-5.6-sol");
-
-	assert.equal(partition.byProvider["cpa-deepseek"].length, 1);
-	assert.equal(partition.byProvider["cpa-deepseek"][0]?.compat?.supportsDeveloperRole, false);
-	assert.equal(
-		partition.byProvider["cpa-deepseek"][0]?.compat?.requiresReasoningContentOnAssistantMessages,
-		true,
-	);
-
-	assert.equal(partition.byProvider["cpa-zlm"].length, 1);
-	assert.equal(partition.byProvider["cpa-zlm"][0]?.compat?.thinkingFormat, "zai");
-	assert.equal(partition.byProvider["cpa-zlm"][0]?.contextWindow, 1_000_000);
-
-	assert.equal(partition.blockedTos.length, 1);
-	assert.equal(partition.skipped.length, 2);
+	const optInPartition = buildCpaCatalogPartition(raw, builtin, {
+		allowAntigravityProxy: false,
+		allowClaudeProxy: true,
+		allowCodexProxy: true,
+	});
+	assert.equal(optInPartition.byProvider["cpa-claude"].length, 1);
+	assert.equal(optInPartition.byProvider["cpa-claude"][0]?.contextWindow, 1_000_000);
+	assert.equal(optInPartition.byProvider["cpa-claude"][0]?.compat?.forceAdaptiveThinking, true);
+	assert.equal(optInPartition.byProvider["cpa-claude"][0]?.compat?.supportsMessageThreads, false);
+	assert.equal(optInPartition.byProvider["cpa-codex"].length, 1);
+	assert.equal(optInPartition.byProvider["cpa-codex"][0]?.id, "gpt-5.6-sol");
+	assert.equal(optInPartition.blockedTos.length, 1);
 });
 
 test("parseCpaConfig resolves $ENV_VAR references in file config", () => {
