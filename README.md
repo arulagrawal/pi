@@ -18,7 +18,7 @@ export CPA_PRIMARY_API_KEY="sk-cpa-..."
 export CPA_OSS_API_KEY="sk-cpa-..."
 ```
 
-Pass `--force` to `scripts/install.sh` to overwrite `~/.pi/agent/pi-statusline.json` and `~/.pi/agent/AGENTS.md` with the templates in `config/`.
+Pass `--force` to `scripts/install.sh` to overwrite `~/.pi/agent/AGENTS.md` with the template in `config/`.
 
 ## Providers and model polling
 
@@ -40,14 +40,18 @@ Run `/cpa-refresh` in Pi to re-poll `/v1/models` live. Run `/cpa-status` to insp
 - **Plan mode (`/plan`):** Provided by `npm:@narumitw/pi-plan-mode`. Enforces read-only exploration, renders a live draft side pane, and lets you execute in the current session or a fresh linked session after approval.
 - **pstack skills:** `git:github.com/arulagrawal/pstack` is registered in `config/settings.json`, and `skills` loads `git/github.com/arulagrawal/pstack/pi/skills` without loading `pstack/pi/pi/index.ts` so its tools do not collide with `pi-subagents` and `pi-ask-question-lite`.
 
-## Statusline
+## Statusline and prompt
 
-Configured in [config/pi-statusline.json](config/pi-statusline.json) via `npm:@narumitw/pi-statusline`. The footer displays:
+Provided by [extensions/minimal-statusline.ts](extensions/minimal-statusline.ts) and [extensions/pasted-image-chips.ts](extensions/pasted-image-chips.ts). The editor displays a `>` prompt prefix, and the single-line footer renders without background pills:
 
-- Active model (`model`) and reasoning effort (`thinking`).
-- Working directory (`cwd`) and Git branch plus dirty counters (`branch`).
-- Live tool or prompt activity (`tools`), context used percentage (`context`), and prompt-cache reads (`cache`).
-- Active mode (`mode: normal`, `mode: poteto`, or `plan-mode`) via extension status.
+```text
+● pi (main*) | claude-sonnet-5-5 (medium) NORMAL | ctx 0%
+```
+
+- Colored dot and uppercase mode badge (`NORMAL`, `POTETO`, or `PLAN`).
+- Short directory name and compact Git branch plus dirty/ahead/behind markers (`+` staged, `*` modified/untracked, `↑n`/`↓n`).
+- Active model and reasoning effort.
+- Context used percentage (green under 70%, warning 70%–89%, error 90%+).
 
 ## Installed capabilities
 
@@ -57,7 +61,7 @@ Configured in [config/pi-statusline.json](config/pi-statusline.json) via `npm:@n
 | Web search and PDFs | `npm:pi-web-access` | Keyless search plus `unpdf` extraction |
 | Subagents | `npm:pi-subagents` | Foreground and background child sessions |
 | Planning mode | `npm:@narumitw/pi-plan-mode` | Read-only exploration and plan review |
-| Statusline | `npm:@narumitw/pi-statusline` | Responsive powerline footer |
+| Statusline and prompt | `extensions/minimal-statusline.ts` + `extensions/pasted-image-chips.ts` | Minimal single-line footer and `>` prompt prefix |
 | Cache-aware compaction | `npm:pi-cached-compaction` | Reuses existing prompt cache during `/compact` |
 | Ask user questions | `npm:pi-ask-question-lite` | Structured single/multi-select `ask` tool |
 | Task and todo tracking | `npm:@leo-alvarenga/pi-todo-list` | `todo` tool with `blockedBy` dependencies and `Alt+T` panel |

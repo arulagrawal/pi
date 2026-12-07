@@ -4,6 +4,7 @@ import {
 	CustomEditor,
 	type ExtensionAPI,
 	type KeybindingsManager,
+	type Theme,
 } from "@earendil-works/pi-coding-agent";
 import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
 import {
@@ -56,17 +57,62 @@ class PastedImageChipEditor extends CustomEditor {
 	private readonly pasteState: BracketedPasteBufferState = { inPaste: false, buffer: "" };
 	private readonly registry: PastedImageRegistry;
 	private readonly getCwd: () => string;
+	private readonly uiTheme: Theme;
+	private outerWidth = 0;
+	private lastBottomBorder = "";
 
 	constructor(
 		tui: TUI,
 		theme: EditorTheme,
 		keybindings: KeybindingsManager,
+		uiTheme: Theme,
 		registry: PastedImageRegistry,
 		getCwd: () => string,
 	) {
 		super(tui, theme, keybindings);
+		this.uiTheme = uiTheme;
 		this.registry = registry;
 		this.getCwd = getCwd;
+	}
+
+	protected override renderTopBorder(width: number, hiddenLineCount: number): string {
+		return super.renderTopBorder(this.outerWidth > 0 ? this.outerWidth : width, hiddenLineCount);
+	}
+
+	protected override renderBottomBorder(width: number, hiddenLineCount: number): string {
+		const rendered = super.renderBottomBorder(
+			this.outerWidth > 0 ? this.outerWidth : width,
+			hiddenLineCount,
+		);
+		this.lastBottomBorder = rendered;
+		return rendered;
+	}
+
+	override render(width: number): string[] {
+		if (width <= 6) {
+			this.outerWidth = 0;
+			return super.render(width);
+		}
+		this.outerWidth = width;
+		this.lastBottomBorder = "";
+		const lines = super.render(width - 2);
+		this.outerWidth = 0;
+		if (lines.length < 3) return lines;
+
+		const bottomIdx = this.lastBottomBorder ? lines.lastIndexOf(this.lastBottomBorder) : lines.length - 1;
+		const effectiveBottomIdx = bottomIdx > 0 ? bottomIdx : lines.length - 1;
+		const promptPrefix = this.uiTheme.fg("accent", "> ");
+		const indentPrefix = "  ";
+
+		const out: string[] = [lines[0]!];
+		for (let i = 1; i < effectiveBottomIdx; i++) {
+			out.push(`${i === 1 ? promptPrefix : indentPrefix}${lines[i]}`);
+		}
+		out.push(lines[effectiveBottomIdx]!);
+		for (let i = effectiveBottomIdx + 1; i < lines.length; i++) {
+			out.push(`${indentPrefix}${lines[i]}`);
+		}
+		return out;
 	}
 
 	private formatChipWithSpacing(chipText: string): string {
@@ -105,7 +151,7 @@ export default function pastedImageChipsExtension(pi: ExtensionAPI): void {
 		if (!ctx.hasUI) return;
 		ctx.ui.setEditorComponent(
 			(tui, theme, keybindings) =>
-				new PastedImageChipEditor(tui, theme, keybindings, registry, () => ctx.cwd),
+				new PastedImageChipEditor(tui, theme, keybindings, ctx.ui.theme, registry, () => ctx.cwd),
 		);
 	});
 

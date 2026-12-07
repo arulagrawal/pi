@@ -80,7 +80,6 @@ writeFileSync(targetPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
 console.log(`Updated ${targetPath}`);
 EOF
 
-copy_if_missing_or_force "$REPO_DIR/config/pi-statusline.json" "$AGENT_DIR/pi-statusline.json"
 copy_if_missing_or_force "$REPO_DIR/config/AGENTS.md" "$AGENT_DIR/AGENTS.md"
 
 if [[ ! -e "$AGENT_DIR/cpa.json" ]]; then
@@ -114,7 +113,6 @@ for pkg in \
   npm:pi-web-access \
   npm:pi-subagents \
   npm:@narumitw/pi-plan-mode \
-  npm:@narumitw/pi-statusline \
   npm:pi-cached-compaction \
   npm:pi-ask-question-lite \
   npm:@leo-alvarenga/pi-todo-list; do

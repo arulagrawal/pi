@@ -37,7 +37,6 @@
     "npm:pi-web-access",
     "npm:pi-subagents",
     "npm:@narumitw/pi-plan-mode",
-    "npm:@narumitw/pi-statusline",
     "npm:pi-cached-compaction",
     "npm:pi-ask-question-lite",
     "npm:@leo-alvarenga/pi-todo-list",
