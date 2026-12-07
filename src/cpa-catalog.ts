@@ -1,3 +1,5 @@
+import { pruneLegacyModels } from "./model-catalog-filter.ts";
+
 export type CpaProviderId = "cpa-claude" | "cpa-codex" | "cpa-deepseek" | "cpa-zlm";
 export type CpaKeySlot = "primary" | "oss";
 export type CpaWireApi = "anthropic-messages" | "openai-responses" | "openai-completions";
@@ -491,7 +493,21 @@ export function buildCpaCatalogPartition(
 	}
 
 	for (const providerId of CPA_PROVIDER_IDS) {
-		buckets[providerId].sort((a, b) => a.id.localeCompare(b.id));
+		const tagged = buckets[providerId].map((model) => ({ ...model, provider: providerId }));
+		const keptSet = new Set(pruneLegacyModels(tagged).map((model) => model.id));
+		const filtered: CpaResolvedModel[] = [];
+		for (const model of buckets[providerId]) {
+			if (keptSet.has(model.id)) {
+				filtered.push(model);
+			} else {
+				skipped.push({
+					raw: { id: model.id, ownedBy: providerId },
+					reason: "superseded legacy model or dated snapshot",
+				});
+			}
+		}
+		filtered.sort((a, b) => a.id.localeCompare(b.id));
+		buckets[providerId] = filtered;
 	}
 
 	return {

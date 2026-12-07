@@ -146,3 +146,30 @@ test("buildProviderBaseUrl appends /v1 only for OpenAI wire APIs", () => {
 		"https://cpa.arul.io/v1",
 	);
 });
+
+test("buildCpaCatalogPartition prunes older GLM versions, hyphen duplicates, and dated DeepSeek snapshots", () => {
+	const raw = parseModelsPayload({
+		data: [
+			{ id: "glm-5.1", owned_by: "GLM - Kedaya" },
+			{ id: "glm-5.2", owned_by: "GLM - Kedaya" },
+			{ id: "glm-5.3", owned_by: "GLM - Kedaya" },
+			{ id: "glm-5.3-flash", owned_by: "GLM - Kedaya" },
+			{ id: "deepseek-v4-pro", owned_by: "Kedaya" },
+			{ id: "deepseek-v4-pro-0813", owned_by: "Kedaya" },
+			{ id: "deepseek-v4-1-flash", owned_by: "Kedaya" },
+			{ id: "deepseek-v4.1-flash", owned_by: "Kedaya" },
+			{ id: "deepseek-v4.1-flash-1017", owned_by: "Kedaya" },
+			{ id: "deepseek-flash", owned_by: "Kedaya" },
+		],
+	});
+
+	const partition = buildCpaCatalogPartition(raw, [], DEFAULT_POLICY);
+	assert.deepEqual(
+		partition.byProvider["cpa-zlm"].map((m) => m.id),
+		["glm-5.3", "glm-5.3-flash"],
+	);
+	assert.deepEqual(
+		partition.byProvider["cpa-deepseek"].map((m) => m.id),
+		["deepseek-flash", "deepseek-v4-pro", "deepseek-v4.1-flash"],
+	);
+});
