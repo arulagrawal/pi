@@ -12,7 +12,8 @@
       "./extensions/cpa-provider.ts",
       "./extensions/poteto-mode.ts",
       "./extensions/pasted-image-chips.ts",
-      "./extensions/minimal-statusline.ts"
+      "./extensions/minimal-statusline.ts",
+      "./extensions/minimal-tool-calls.ts"
     ]
   },
   "peerDependencies": {
