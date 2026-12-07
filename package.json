@@ -14,7 +14,8 @@
       "./extensions/pasted-image-chips.ts",
       "./extensions/minimal-statusline.ts",
       "./extensions/minimal-tool-calls.ts",
-      "./extensions/model-picker.ts"
+      "./extensions/model-picker.ts",
+      "./extensions/deepseek-thinking.ts"
     ]
   },
   "peerDependencies": {
