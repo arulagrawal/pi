@@ -1,9 +1,10 @@
 {
   "baseUrl": "https://cpa.arul.io",
   "keys": {
-    "primary": "$CPA_PRIMARY_API_KEY",
     "oss": "$CPA_OSS_API_KEY"
   },
   "allowAntigravityProxy": false,
+  "allowClaudeProxy": false,
+  "allowCodexProxy": false,
   "pollTimeoutMs": 10000
 }

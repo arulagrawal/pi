@@ -24,25 +24,24 @@ pi list
 
 echo "[3/4] Checking discovered models..."
 MODELS_OUT="$(GIT_TERMINAL_PROMPT=0 pi --list-models 2>&1)"
-echo "$MODELS_OUT" | head -n 40
+echo "$MODELS_OUT" | head -n 45
 
-for expected in antigravity cpa-claude cpa-codex cpa-deepseek cpa-zlm; do
+for expected in antigravity claude-bridge cpa-deepseek cpa-zlm; do
   if ! grep -q "^$expected " <<< "$MODELS_OUT"; then
     echo "Warning: provider '$expected' not present in pi --list-models output." >&2
   fi
 done
 
-if grep -q "^cpa-.*gemini-" <<< "$MODELS_OUT"; then
-  echo "FAIL: Gemini model leaked into a CPA proxy provider!" >&2
+if grep -qE "^cpa-(claude|codex) |^cpa-.*gemini-" <<< "$MODELS_OUT"; then
+  echo "FAIL: Subscription provider (Claude, Codex, or Gemini) leaked into CPA proxy!" >&2
   exit 1
 fi
-echo "Confirmed: no Gemini models routed through CPA proxy providers."
+echo "Confirmed: no Antigravity, Claude, or Codex models routed through CPA proxy providers."
 
 if [[ "$LIVE" -eq 1 ]]; then
   echo "[4/4] Running live tool-call smoke tests..."
   for spec in \
-    "cpa-claude/claude-haiku-4-5-20251001" \
-    "cpa-codex/gpt-5.6-sol" \
+    "claude-bridge/claude-haiku-4-5" \
     "cpa-deepseek/deepseek-v4.1-flash" \
     "cpa-zlm/glm-5.3"; do
     echo "  testing $spec..."
@@ -55,5 +54,5 @@ if [[ "$LIVE" -eq 1 ]]; then
     echo "  PASS $spec"
   done
 else
-  echo "[4/4] Skipping live provider calls (pass --live to test tool calls against CPA)."
+  echo "[4/4] Skipping live provider calls (pass --live to test tool calls)."
 fi

@@ -10,29 +10,30 @@ Run the installer from the repository root. It installs `@earendil-works/pi-codi
 bash ./scripts/install.sh
 ```
 
-Configure CLIProxyAPI credentials in `~/.pi/agent/cpa.json` (mode `0600`) using [config/cpa.example.json](config/cpa.example.json), or export environment variables before starting `pi`:
+Configure CLIProxyAPI credentials for DeepSeek and ZLM/GLM in `~/.pi/agent/cpa.json` (mode `0600`) using [config/cpa.example.json](config/cpa.example.json), or export environment variables before starting `pi`:
 
 ```bash
 export CPA_BASE_URL="https://cpa.arul.io"
-export CPA_PRIMARY_API_KEY="sk-cpa-..."
 export CPA_OSS_API_KEY="sk-cpa-..."
 ```
+
+For Codex models in Pi, run `/login openai-codex` inside Pi (official built-in ChatGPT Codex sign-in) and `codex login` in your shell if you want `/codex-review` and `/codex-rescue` from `codex-plugin-pi`. For Claude, ensure `claude auth login` is active locally. For Antigravity/Gemini, ensure `agy` is logged in locally.
 
 Pass `--force` to `scripts/install.sh` to overwrite `~/.pi/agent/AGENTS.md` with the template in `config/`.
 
 ## Providers and model polling
 
-`extensions/cpa-provider.ts` polls `GET <CPA_BASE_URL>/v1/models` on startup, enriches each model from Pi's built-in catalog metadata, caches the last good catalog under `~/.pi/agent/cache/cpa-models.json` for offline startup, and registers four providers:
+`extensions/cpa-provider.ts` polls `GET <CPA_BASE_URL>/v1/models` on startup, enriches each model from Pi's built-in catalog metadata, caches the last good catalog under `~/.pi/agent/cache/cpa-models.json` for offline startup, and excludes Antigravity, Claude, and Codex proxy routes by default so consumer subscriptions never pass through CLIProxyAPI:
 
-| Provider | Wire API | Key slot | Models |
+| Provider | Transport | Auth source | Models |
 | --- | --- | --- | --- |
-| `cpa-claude` | `anthropic-messages` | `primary` | `owned_by: anthropic` |
-| `cpa-codex` | `openai-responses` | `primary` | `owned_by: openai` (chat models) |
-| `cpa-deepseek` | `openai-completions` | `oss` | `owned_by: Kedaya` / `deepseek*` |
-| `cpa-zlm` | `openai-completions` | `oss` | `owned_by: GLM - Kedaya` / `glm-*` |
-| `antigravity` | `agy acp` (local thin client) | local `agy` login | Gemini and Antigravity models |
+| `antigravity` | `npm:pi-antigravity-thin-client` (`agy acp`) | local `agy` login | Gemini and Antigravity models |
+| `claude-bridge` | `npm:pi-claude-bridge` (Claude Agent SDK) | local `claude auth login` | Claude Opus, Sonnet, Haiku |
+| `openai-codex` + `codex-plugin-pi` | Built-in Pi provider + local `codex` CLI | `/login openai-codex` and `codex login` | OpenAI Codex models and `/codex-*` |
+| `cpa-deepseek` | CLIProxyAPI `openai-completions` | `CPA_OSS_API_KEY` | `owned_by: Kedaya` / `deepseek*` |
+| `cpa-zlm` | CLIProxyAPI `openai-completions` | `CPA_OSS_API_KEY` | `owned_by: GLM - Kedaya` / `glm-*` |
 
-Run `/cpa-refresh` in Pi to re-poll `/v1/models` live. Run `/cpa-status` to inspect endpoints, model counts, and excluded Antigravity proxy models. Read [docs/ban-safety.md](docs/ban-safety.md) for official Terms of Service rules across Google, OpenAI, and Anthropic.
+Run `/cpa-refresh` in Pi to re-poll `/v1/models` live. Run `/cpa-status` to inspect endpoints, model counts, and ToS-excluded proxy models. Read [docs/ban-safety.md](docs/ban-safety.md) for Terms of Service rules and developer API-key opt-in flags.
 
 ## Modes and skills
 
@@ -58,6 +59,8 @@ Provided by [extensions/minimal-statusline.ts](extensions/minimal-statusline.ts)
 | Capability | Source | Notes |
 | --- | --- | --- |
 | Antigravity / Gemini | `npm:pi-antigravity-thin-client` | Runs local `agy acp` unmodified |
+| Claude | `npm:pi-claude-bridge` | Runs local Claude Code via official Agent SDK |
+| Codex | Built-in `openai-codex` + `npm:codex-plugin-pi` | Native `/login openai-codex` plus local `codex` CLI review/rescue |
 | Web search and PDFs | `npm:pi-web-access` | Keyless search plus `unpdf` extraction |
 | Subagents | `npm:pi-subagents` | Foreground and background child sessions |
 | Planning mode | `npm:@narumitw/pi-plan-mode` | Read-only exploration and plan review |
@@ -85,7 +88,7 @@ Run unit tests, package checks, and ToS leak checks:
 bash ./scripts/verify.sh
 ```
 
-Include `--live` to run real tool-call smoke tests against `cpa-claude`, `cpa-codex`, `cpa-deepseek`, and `cpa-zlm`:
+Include `--live` to run real tool-call smoke tests against `claude-bridge`, `cpa-deepseek`, and `cpa-zlm`:
 
 ```bash
 bash ./scripts/verify.sh --live

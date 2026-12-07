@@ -96,6 +96,8 @@ const doc = {
 		...(process.env.CPA_OSS_API_KEY ? { oss: process.env.CPA_OSS_API_KEY } : {}),
 	},
 	allowAntigravityProxy: false,
+	allowClaudeProxy: false,
+	allowCodexProxy: false,
 	pollTimeoutMs: 10000,
 };
 writeFileSync(outPath, `${JSON.stringify(doc, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
@@ -110,6 +112,8 @@ fi
 echo "Installing npm packages from config/settings.json..."
 for pkg in \
   npm:pi-antigravity-thin-client \
+  npm:pi-claude-bridge \
+  npm:codex-plugin-pi \
   npm:pi-web-access \
   npm:pi-subagents \
   npm:@narumitw/pi-plan-mode \

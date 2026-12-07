@@ -1,6 +1,6 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "defaultProvider": "cpa-claude",
+  "defaultProvider": "claude-bridge",
   "defaultModel": "claude-sonnet-5-5",
   "defaultThinkingLevel": "medium",
   "cacheWarming": "idle",
@@ -34,6 +34,8 @@
   ],
   "packages": [
     "npm:pi-antigravity-thin-client",
+    "npm:pi-claude-bridge",
+    "npm:codex-plugin-pi",
     "npm:pi-web-access",
     "npm:pi-subagents",
     "npm:@narumitw/pi-plan-mode",

@@ -14,4 +14,4 @@ Keep prompt prefixes stable and work token-efficiently without lossy stdout wrap
 - Use `pi-web-access` tools for web search, URL fetching, and PDF text extraction.
 - Use `/plan` for read-only exploration and plan approval before invasive edits.
 - Use `/poteto` (or `/mode poteto`) for full pstack poteto-mode discipline.
-- Use `antigravity/*` models (backed by `agy acp` via `pi-antigravity-thin-client`) for Gemini models rather than routing Antigravity OAuth through proxies.
+- Use `antigravity/*` (local `agy acp`), `claude-bridge/*` (local Claude Code SDK), and Pi's native `openai-codex/*` (`/login openai-codex`) or `/codex-review`/`/codex-rescue` (`codex-plugin-pi`) rather than proxying consumer subscriptions through CLIProxyAPI.
