@@ -35,15 +35,17 @@ Pass `--force` to `scripts/install.sh` to overwrite `~/.pi/agent/AGENTS.md` with
 
 Run `/cpa-refresh` in Pi to re-poll `/v1/models` live. Run `/cpa-status` to inspect endpoints, model counts, and ToS-excluded proxy models. Read [docs/ban-safety.md](docs/ban-safety.md) for Terms of Service rules and developer API-key opt-in flags.
 
-## Modes and skills
+## Modes, effort, and skills
 
+- **Mode cycling (`Shift+Tab` or `/mode`):** Cycles through `normal`, `plan`, and `poteto`. [config/keybindings.json](config/keybindings.json) unbinds `Shift+Tab` from Pi's default thinking-level cycle so `Shift+Tab` switches modes cleanly.
+- **Effort control (`/effort`):** Run `/effort` to open a model-aware effort picker, or pass a level directly (`/effort off`, `/effort low`, `/effort medium`, `/effort high`, `/effort xhigh`, `/effort max`).
 - **Poteto mode (`/poteto`, `/mode poteto`, or `Ctrl+Alt+O`):** Applies `pstack` poteto-mode discipline (restates goal first, caps default effort at `medium`, stays single-threaded under 8 files, verifies deterministically). Resolves `poteto-mode/SKILL.md` from `git/github.com/arulagrawal/pstack/pi/skills/` first, with local skill fallbacks.
-- **Plan mode (`/plan`):** Provided by `npm:@narumitw/pi-plan-mode`. Enforces read-only exploration, renders a live draft side pane, and lets you execute in the current session or a fresh linked session after approval.
+- **Plan mode (`/plan` or `Shift+Tab`):** Provided by `npm:@narumitw/pi-plan-mode`. Enforces read-only exploration, renders a live draft side pane, and lets you execute in the current session or a fresh linked session after approval.
 - **pstack skills:** `git:github.com/arulagrawal/pstack` is registered in `config/settings.json`, and `skills` loads `git/github.com/arulagrawal/pstack/pi/skills` without loading `pstack/pi/pi/index.ts` so its tools do not collide with `pi-subagents` and `pi-ask-question-lite`.
 
-## Statusline and prompt
+## Statusline, prompt, and tool calls
 
-Provided by [extensions/minimal-statusline.ts](extensions/minimal-statusline.ts) and [extensions/pasted-image-chips.ts](extensions/pasted-image-chips.ts). The editor displays a `>` prompt prefix, and the single-line footer renders without background pills:
+Provided by [extensions/minimal-statusline.ts](extensions/minimal-statusline.ts), [extensions/pasted-image-chips.ts](extensions/pasted-image-chips.ts), and [extensions/minimal-tool-calls.ts](extensions/minimal-tool-calls.ts). The editor displays a `>` prompt prefix, tool calls render as unboxed single lines (`● Ran (...)`, `● Read (...)`) with `Ctrl+O` to expand full output, and the single-line footer renders without background pills:
 
 ```text
 ● pi (main*) | claude-sonnet-5-5 (medium) NORMAL | ctx 0%

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { TextContent } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels, type TextContent } from "@earendil-works/pi-ai";
 import {
 	getAgentDir,
 	type ExtensionAPI,
@@ -11,9 +11,15 @@ import {
 import { Key } from "@earendil-works/pi-tui";
 import {
 	buildPotetoPromptBlock,
+	EFFORT_LEVELS,
 	formatModeStatusText,
+	isPlanModeEnabledInEntries,
+	nextCycleMode,
 	parseAgentMode,
+	parseEffortLevel,
 	type AgentMode,
+	type CycleMode,
+	type EffortLevel,
 	type ModeEntryData,
 } from "../src/mode-state.ts";
 
@@ -60,6 +66,19 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		pi.appendEntry(MODE_ENTRY_TYPE, data);
 	}
 
+	function currentCycleMode(ctx: ExtensionContext): CycleMode {
+		if (isPlanModeEnabledInEntries(ctx.sessionManager.getBranch())) {
+			return "plan";
+		}
+		return activeMode;
+	}
+
+	function setPlanModeActive(enable: boolean): void {
+		pi.sendUserMessage(enable ? "/plan start" : "/plan off", {
+			expandPromptTemplates: true,
+		});
+	}
+
 	function applyMode(next: AgentMode, ctx: ExtensionContext, announce: boolean): void {
 		activeMode = next;
 		pstackSkillPath = findPotetoSkillPath(agentDir);
@@ -83,12 +102,72 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		}
 	}
 
+	function transitionToCycleMode(target: CycleMode, ctx: ExtensionContext): void {
+		const wasPlan = isPlanModeEnabledInEntries(ctx.sessionManager.getBranch());
+
+		if (target === "plan") {
+			if (activeMode !== "normal") {
+				applyMode("normal", ctx, false);
+			}
+			if (!wasPlan) {
+				setPlanModeActive(true);
+			}
+			return;
+		}
+
+		if (wasPlan) {
+			setPlanModeActive(false);
+		}
+		applyMode(target, ctx, true);
+	}
+
+	function availableEffortLevels(ctx: ExtensionContext): readonly EffortLevel[] {
+		if (!ctx.model) return EFFORT_LEVELS;
+		const supported = getSupportedThinkingLevels(ctx.model);
+		const filtered = EFFORT_LEVELS.filter((level) => supported.includes(level));
+		return filtered.length > 0 ? filtered : EFFORT_LEVELS;
+	}
+
+	pi.registerCommand("effort", {
+		description: "Set or pick reasoning effort level (off, minimal, low, medium, high, xhigh, max)",
+		handler: async (args, ctx) => {
+			const trimmed = args.trim();
+			const supported = availableEffortLevels(ctx);
+
+			if (!trimmed) {
+				const current = pi.getThinkingLevel();
+				if (!ctx.hasUI) {
+					ctx.ui.notify(`Current effort: ${current} (available: ${supported.join(", ")})`, "info");
+					return;
+				}
+				const options = supported.map((level) =>
+					level === current ? `${level} (current)` : level,
+				);
+				const choice = await ctx.ui.select(`Select effort (current: ${current})`, options);
+				if (!choice) return;
+				const parsed = parseEffortLevel(choice.replace(/\s+\(current\)$/, ""));
+				if (!parsed) return;
+				pi.setThinkingLevel(parsed);
+				ctx.ui.notify(`Effort set to ${pi.getThinkingLevel()}.`, "info");
+				return;
+			}
+
+			const parsed = parseEffortLevel(trimmed);
+			if (!parsed) {
+				ctx.ui.notify(`Unknown effort '${trimmed}'. Use: ${supported.join(", ")}.`, "warning");
+				return;
+			}
+			pi.setThinkingLevel(parsed);
+			ctx.ui.notify(`Effort set to ${pi.getThinkingLevel()}.`, "info");
+		},
+	});
+
 	pi.registerCommand("poteto", {
 		description: "Toggle poteto mode or pass on/off",
 		handler: async (args, ctx) => {
 			const trimmed = args.trim();
 			if (!trimmed) {
-				applyMode(activeMode === "poteto" ? "normal" : "poteto", ctx, true);
+				transitionToCycleMode(activeMode === "poteto" ? "normal" : "poteto", ctx);
 				return;
 			}
 			const parsed = parseAgentMode(trimmed);
@@ -96,53 +175,62 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 				ctx.ui.notify("Usage: /poteto [on|off]", "warning");
 				return;
 			}
-			applyMode(parsed, ctx, true);
+			transitionToCycleMode(parsed, ctx);
 		},
 	});
 
 	pi.registerCommand("mode", {
-		description: "Switch agent mode: normal, poteto, or plan (via /plan)",
+		description: "Switch agent mode: normal, plan, or poteto",
 		handler: async (args, ctx) => {
 			const trimmed = args.trim().toLowerCase();
 			if (!trimmed) {
+				const current = currentCycleMode(ctx);
 				if (!ctx.hasUI) {
-					ctx.ui.notify(`Current mode: ${activeMode}`, "info");
+					ctx.ui.notify(`Current mode: ${current}`, "info");
 					return;
 				}
-				const choice = await ctx.ui.select(`Select mode (current: ${activeMode})`, [
+				const choice = await ctx.ui.select(`Select mode (current: ${current})`, [
 					"normal - Standard Pi coding agent",
+					"plan - Read-only planning mode",
 					"poteto - pstack poteto-mode discipline",
-					"plan - Use /plan for read-only planning mode",
 				]);
 				if (!choice) return;
-				if (choice.startsWith("poteto")) {
-					applyMode("poteto", ctx, true);
+				if (choice.startsWith("plan")) {
+					transitionToCycleMode("plan", ctx);
+				} else if (choice.startsWith("poteto")) {
+					transitionToCycleMode("poteto", ctx);
 				} else if (choice.startsWith("normal")) {
-					applyMode("normal", ctx, true);
-				} else if (choice.startsWith("plan")) {
-					ctx.ui.notify("Run /plan to enter read-only planning mode.", "info");
+					transitionToCycleMode("normal", ctx);
 				}
 				return;
 			}
 
 			if (trimmed === "plan") {
-				ctx.ui.notify("Run /plan to enter read-only planning mode.", "info");
+				transitionToCycleMode("plan", ctx);
 				return;
 			}
 
 			const parsed = parseAgentMode(trimmed);
 			if (!parsed) {
-				ctx.ui.notify("Unknown mode. Use /mode normal, /mode poteto, or /plan.", "warning");
+				ctx.ui.notify("Unknown mode. Use /mode normal, /mode plan, or /mode poteto.", "warning");
 				return;
 			}
-			applyMode(parsed, ctx, true);
+			transitionToCycleMode(parsed, ctx);
+		},
+	});
+
+	pi.registerShortcut(Key.shift("tab"), {
+		description: "Cycle mode: normal -> plan -> poteto",
+		handler: async (ctx) => {
+			const next = nextCycleMode(currentCycleMode(ctx));
+			transitionToCycleMode(next, ctx);
 		},
 	});
 
 	pi.registerShortcut(Key.ctrlAlt("o"), {
 		description: "Toggle poteto mode",
 		handler: async (ctx) => {
-			applyMode(activeMode === "poteto" ? "normal" : "poteto", ctx, true);
+			transitionToCycleMode(activeMode === "poteto" ? "normal" : "poteto", ctx);
 		},
 	});
 

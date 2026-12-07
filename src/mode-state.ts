@@ -1,4 +1,17 @@
 export type AgentMode = "normal" | "poteto";
+export type CycleMode = "normal" | "plan" | "poteto";
+
+export const EFFORT_LEVELS = [
+	"off",
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+] as const;
+
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
 export interface ModeEntryData {
 	readonly mode: AgentMode;
@@ -14,6 +27,46 @@ export function parseAgentMode(raw: string): AgentMode | undefined {
 		return "poteto";
 	}
 	return undefined;
+}
+
+export function parseEffortLevel(raw: string): EffortLevel | undefined {
+	const normalized = raw.trim().toLowerCase();
+	const aliases: Readonly<Record<string, EffortLevel>> = {
+		none: "off",
+		min: "minimal",
+		med: "medium",
+	};
+	const resolved = aliases[normalized] ?? normalized;
+	return (EFFORT_LEVELS as readonly string[]).includes(resolved)
+		? (resolved as EffortLevel)
+		: undefined;
+}
+
+export function nextCycleMode(current: CycleMode): CycleMode {
+	switch (current) {
+		case "normal":
+			return "plan";
+		case "plan":
+			return "poteto";
+		case "poteto":
+			return "normal";
+		default: {
+			const _exhaustive: never = current;
+			return _exhaustive;
+		}
+	}
+}
+
+export function isPlanModeEnabledInEntries(entries: readonly unknown[]): boolean {
+	let enabled = false;
+	for (const entry of entries) {
+		if (typeof entry !== "object" || entry === null) continue;
+		const record = entry as { type?: string; customType?: string; data?: { enabled?: unknown } };
+		if (record.type === "custom" && record.customType === "plan-mode-state") {
+			enabled = record.data?.enabled === true;
+		}
+	}
+	return enabled;
 }
 
 export function formatModeStatusText(mode: AgentMode): string {
