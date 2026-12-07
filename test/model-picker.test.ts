@@ -108,7 +108,6 @@ test("pruneLegacyModels removes superseded versions, hyphen duplicates, and date
 	assert.deepEqual(byProvider.get("claude-bridge"), [
 		"claude-fable-5-2",
 		"claude-haiku-5-5",
-		"claude-mythos-5-2",
 		"claude-opus-5-5",
 		"claude-sonnet-5-5",
 	]);
@@ -124,7 +123,13 @@ test("pruneLegacyModels removes superseded versions, hyphen duplicates, and date
 		"deepseek-v4.1-flash",
 	]);
 	assert.deepEqual(byProvider.get("cpa-zlm"), ["glm-5.3", "glm-5.3-flash"]);
-	assert.equal(byProvider.get("antigravity")?.length, 8);
+	assert.deepEqual(byProvider.get("antigravity"), [
+		"claude-opus-5-5",
+		"claude-sonnet-5-5",
+		"gemini-4-carbon",
+		"gemini-4-hydrogen",
+		"gemini-4-neon",
+	]);
 });
 
 test("pruneLegacyModels preserves an archived model when it is the active session model", () => {
@@ -154,7 +159,16 @@ test("buildProviderGroups orders providers and sorts models cleanly within each 
 			"claude-sonnet-5-5",
 			"claude-haiku-5-5",
 			"claude-fable-5-2",
-			"claude-mythos-5-2",
+		],
+	);
+	assert.deepEqual(
+		groups[1]?.models.map((m) => m.id),
+		[
+			"gemini-4-neon",
+			"gemini-4-hydrogen",
+			"gemini-4-carbon",
+			"claude-opus-5-5",
+			"claude-sonnet-5-5",
 		],
 	);
 	assert.deepEqual(

@@ -23,6 +23,17 @@ const DOT_VERSION_TOKEN = /^v?(\d+(?:\.\d+)+)$/;
 const INT_VERSION_TOKEN = /^v?(\d+)$/;
 const MINOR_INT_TOKEN = /^\d{1,2}$/;
 
+const EXCLUDED_FAMILY_PREFIXES: readonly string[] = [
+	"claude-mythos",
+	"gemini-pro-orchestrator",
+];
+
+export function isExcludedModelFamily(familyKey: string): boolean {
+	return EXCLUDED_FAMILY_PREFIXES.some(
+		(prefix) => familyKey === prefix || familyKey.startsWith(`${prefix}-`),
+	);
+}
+
 export function parseModelVersionIdentity(modelId: string): ModelVersionIdentity {
 	let normalized = modelId.trim().toLowerCase();
 	let isDatedSnapshot = false;
@@ -122,6 +133,9 @@ export function pruneLegacyModels<T extends FilterableModel>(
 
 	for (const model of models) {
 		const identity = parseModelVersionIdentity(model.id);
+		if (isExcludedModelFamily(identity.familyKey)) {
+			continue;
+		}
 		const providerKey = model.provider.toLowerCase();
 
 		if (identity.version.length === 0) {

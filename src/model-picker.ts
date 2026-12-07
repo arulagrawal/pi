@@ -80,7 +80,6 @@ const CLAUDE_FAMILY_RANK = new Map<string, number>([
 	["claude-sonnet", 1],
 	["claude-haiku", 2],
 	["claude-fable", 3],
-	["claude-mythos", 4],
 ]);
 
 const ANTIGRAVITY_FAMILY_RANK = new Map<string, number>([
@@ -89,9 +88,6 @@ const ANTIGRAVITY_FAMILY_RANK = new Map<string, number>([
 	["gemini-carbon", 2],
 	["claude-opus", 3],
 	["claude-sonnet", 4],
-	["gemini-pro-orchestrator", 5],
-	["gemini-pro-orchestrator-neon", 6],
-	["gemini-pro-orchestrator-argon", 7],
 ]);
 
 const CODEX_FAMILY_RANK = new Map<string, number>([
