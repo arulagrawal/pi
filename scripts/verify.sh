@@ -41,7 +41,7 @@ echo "Confirmed: no Antigravity, Claude, or Codex models routed through CPA prox
 if [[ "$LIVE" -eq 1 ]]; then
   echo "[4/4] Running live tool-call smoke tests..."
   for spec in \
-    "claude-bridge/claude-haiku-4-5" \
+    "claude-bridge/claude-haiku-5-5" \
     "cpa-deepseek/deepseek-v4.1-flash" \
     "cpa-zlm/glm-5.3"; do
     echo "  testing $spec..."

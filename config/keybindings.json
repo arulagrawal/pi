@@ -1,5 +1,6 @@
 {
   "$schema": "https://pi.dev/schemas/keybindings.schema.json",
   "app.thinking.cycle": [],
+  "app.model.select": [],
   "app.tools.expand": "ctrl+o"
 }

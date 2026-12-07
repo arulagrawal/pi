@@ -3,6 +3,7 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import {
 	CustomEditor,
 	type ExtensionAPI,
+	type ExtensionContext,
 	type KeybindingsManager,
 	type Theme,
 } from "@earendil-works/pi-coding-agent";
@@ -58,6 +59,7 @@ class PastedImageChipEditor extends CustomEditor {
 	private readonly registry: PastedImageRegistry;
 	private readonly getCwd: () => string;
 	private readonly uiTheme: Theme;
+	private readonly onModelCommand: (query?: string) => boolean;
 	private outerWidth = 0;
 	private lastBottomBorder = "";
 
@@ -68,11 +70,35 @@ class PastedImageChipEditor extends CustomEditor {
 		uiTheme: Theme,
 		registry: PastedImageRegistry,
 		getCwd: () => string,
+		onModelCommand: (query?: string) => boolean,
 	) {
 		super(tui, theme, keybindings);
 		this.uiTheme = uiTheme;
 		this.registry = registry;
 		this.getCwd = getCwd;
+		this.onModelCommand = onModelCommand;
+
+		let delegateSubmit: ((text: string) => void) | undefined;
+		Object.defineProperty(this, "onSubmit", {
+			configurable: true,
+			enumerable: true,
+			get: (): ((text: string) => void) | undefined => {
+				if (!delegateSubmit) return undefined;
+				return (text: string) => {
+					const trimmed = text.trim();
+					if (trimmed === "/model" || trimmed.startsWith("/model ")) {
+						const query = trimmed.startsWith("/model ") ? trimmed.slice(7).trim() : undefined;
+						if (this.onModelCommand(query)) {
+							return;
+						}
+					}
+					delegateSubmit?.(text);
+				};
+			},
+			set: (fn: ((text: string) => void) | undefined) => {
+				delegateSubmit = fn;
+			},
+		});
 	}
 
 	protected override renderTopBorder(width: number, hiddenLineCount: number): string {
@@ -149,9 +175,26 @@ export default function pastedImageChipsExtension(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		registry.clear();
 		if (!ctx.hasUI) return;
+		const dispatchModelCommand = (query?: string): boolean => {
+			const payload: { query?: string; ctx: ExtensionContext; handled: boolean } = {
+				query,
+				ctx,
+				handled: false,
+			};
+			pi.events.emit("arul:open-model-picker", payload);
+			return payload.handled;
+		};
 		ctx.ui.setEditorComponent(
 			(tui, theme, keybindings) =>
-				new PastedImageChipEditor(tui, theme, keybindings, ctx.ui.theme, registry, () => ctx.cwd),
+				new PastedImageChipEditor(
+					tui,
+					theme,
+					keybindings,
+					ctx.ui.theme,
+					registry,
+					() => ctx.cwd,
+					dispatchModelCommand,
+				),
 		);
 	});
 

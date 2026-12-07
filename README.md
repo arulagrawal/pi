@@ -19,7 +19,11 @@ export CPA_OSS_API_KEY="sk-cpa-..."
 
 For Codex models in Pi, run `/login openai-codex` inside Pi (official built-in ChatGPT Codex sign-in) and `codex login` in your shell if you want `/codex-review` and `/codex-rescue` from `codex-plugin-pi`. For Claude, ensure `claude auth login` is active locally. For Antigravity/Gemini, ensure `agy` is logged in locally.
 
-Pass `--force` to `scripts/install.sh` to overwrite `~/.pi/agent/AGENTS.md`, `~/.pi/agent/keybindings.json`, and `~/.pi/agent/antigravity.json` with the templates in `config/`.
+The installer merges [config/settings.json](config/settings.json) into `~/.pi/agent/settings.json`. Existing values win, `packages` and `skills` are unioned, and this repository's path is added as the first package. If `~/.pi/agent/cpa.json` is missing and `CPA_BASE_URL` plus a key variable (`CPA_PRIMARY_API_KEY`, `CPA_API_KEY`, or `CPA_OSS_API_KEY`) are set, it writes that file with mode `0600`. The Antigravity, Claude, and Codex proxy flags in it default to `false`.
+
+Pass `--force` to `scripts/install.sh` to let template values override existing settings and to overwrite `~/.pi/agent/AGENTS.md`, `~/.pi/agent/keybindings.json`, and `~/.pi/agent/antigravity.json` with the templates in `config/`.
+
+Key defaults in [config/settings.json](config/settings.json): `claude-bridge/claude-sonnet-5-5` at `medium` thinking, compaction enabled (16384 reserve, 20000 recent tokens), `retry.maxRetries` 3 with `retry.provider.maxRetries` 0, and images auto-resized. [config/keybindings.json](config/keybindings.json) unbinds `app.thinking.cycle` and `app.model.select` and sets `app.tools.expand` to `Ctrl+O`.
 
 Auto-approve is enabled across providers by default: [config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "accept-edits"` (the highest non-prompting mode advertised by `agy acp`; `"auto"` is not advertised over ACP and falls back to `"default"`), [config/settings.json](config/settings.json) sets `"defaultProjectTrust": "always"`, Pi core runs built-in tools without per-file prompts for `claude-bridge`, `openai-codex`, `cpa-deepseek`, and `cpa-zlm`, and `codex-plugin-pi` defaults to `approvalPolicy: "never"`.
 
@@ -39,6 +43,7 @@ Run `/cpa-refresh` in Pi to re-poll `/v1/models` live. Run `/cpa-status` to insp
 
 ## Modes, effort, and skills
 
+- **Model picker (`Ctrl+L`, `/models`, or `/model` typed in the editor):** [extensions/model-picker.ts](extensions/model-picker.ts) replaces the flat picker with a two-level provider-to-model menu (`Claude`, `Antigravity`, `Codex`, `DeepSeek`, `ZLM / GLM`) and automatically hides superseded older versions and dated snapshots per model family (pass `--all` or an exact `provider/model` ID to reach archived models).
 - **Mode cycling (`Shift+Tab` or `/mode`):** Cycles through `normal`, `plan`, and `poteto`. [config/keybindings.json](config/keybindings.json) unbinds `Shift+Tab` from Pi's default thinking-level cycle so `Shift+Tab` switches modes cleanly.
 - **Effort control (`/effort`):** Run `/effort` to open a model-aware effort picker, or pass a level directly (`/effort off`, `/effort low`, `/effort medium`, `/effort high`, `/effort xhigh`, `/effort max`).
 - **Poteto mode (`/poteto`, `/mode poteto`, or `Ctrl+Alt+O`):** Applies `pstack` poteto-mode discipline (restates goal first, caps default effort at `medium`, stays single-threaded under 8 files, verifies deterministically). Resolves `poteto-mode/SKILL.md` from `git/github.com/arulagrawal/pstack/pi/skills/` first, with local skill fallbacks.
