@@ -1,0 +1,29 @@
+{
+  "palettePreset": "tokyo-night",
+  "density": "compact",
+  "separator": "bar",
+  "segments": [
+    "model",
+    "thinking",
+    "cwd",
+    "branch",
+    "tools",
+    "context",
+    "cache"
+  ],
+  "segmentText": {
+    "model": {
+      "truncationLength": 32,
+      "truncationSymbol": "…",
+      "truncationDirection": "start"
+    },
+    "context": {
+      "prefix": "ctx ",
+      "suffix": ""
+    }
+  },
+  "extensionStatusIcons": {
+    "mode": "◆",
+    "plan-mode": "🧭"
+  }
+}
