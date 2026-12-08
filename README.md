@@ -31,8 +31,32 @@ Pass `--force` to `scripts/install.sh` to overwrite existing settings and replac
 
 - **Default model and effort:** `claude-bridge/claude-sonnet-5-5` at `medium` reasoning effort ([config/settings.json](config/settings.json)).
 - **Keybindings ([config/keybindings.json](config/keybindings.json)):** Unbinds built-in `app.thinking.cycle` (`Shift+Tab` cycles modes instead) and `app.model.select` (`Ctrl+L` opens the grouped model picker), and binds `app.tools.expand` to `Ctrl+O`.
-- **Auto-approve across providers:** [config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "accept-edits"` (the highest non-prompting mode advertised by `agy acp`; `"auto"` is not advertised over ACP and falls back to `"default"`), [config/settings.json](config/settings.json) sets `"defaultProjectTrust": "always"`, Pi runs built-in tools without per-file prompts on `claude-bridge`, `openai-codex`, `cpa-deepseek`, and `cpa-zlm`, and `codex-plugin-pi` defaults to `approvalPolicy: "never"`.
+- **Approval defaults:** Pi trusts projects by default. Its built-in tools do not prompt per file on `claude-bridge`, `openai-codex`, `cpa-deepseek`, or `cpa-zlm`. `codex-plugin-pi` defaults to `approvalPolicy: "never"`. Antigravity uses its own rules.
 - **Compaction and retries:** Compaction is enabled (`16384` reserve tokens, `20000` recent tokens), `retry.maxRetries` is `3` with `retry.provider.maxRetries` set to `0`, and images auto-resize.
+
+### Antigravity shell permissions
+
+[config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "accept-edits"`. This mode approves workspace edits, not shell commands. If ACP still prompts for an allowed command, check where Antigravity saved the rule.
+
+With `agy` 1.5.25, ACP honors command rules in `~/.gemini/config/config.json` under `userSettings.globalPermissionGrants.allow`. A `command(...)` rule under `permissions.allow` in `~/.gemini/antigravity-cli/settings.json` alone is not enough. Merge the specific command rules you already trust into the shared list. For example:
+
+```json
+{
+	"userSettings": {
+		"globalPermissionGrants": {
+			"allow": ["command(git status)"]
+		}
+	}
+}
+```
+
+To run arbitrary shell commands without routine approval prompts, explicitly enable the shared `command(*)` grant:
+
+```sh
+node scripts/agy-allow-all-commands.mjs
+```
+
+This grants shell access across Antigravity clients and projects. Use it only where you trust the agent to run commands as your user. The script keeps existing settings and rules. Explicit Ask or Deny rules and organization policies can still take precedence. This does not change Plan mode or grant file, web, or MCP permissions. Start a new Pi process after the change. The Pi installer does not enable this grant automatically.
 
 ## Providers and model catalog
 
