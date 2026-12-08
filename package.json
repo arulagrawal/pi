@@ -15,7 +15,7 @@
       "./extensions/minimal-statusline.ts",
       "./extensions/minimal-tool-calls.ts",
       "./extensions/model-picker.ts",
-      "./extensions/deepseek-thinking.ts"
+      "./extensions/todo-click.ts"
     ]
   },
   "peerDependencies": {
