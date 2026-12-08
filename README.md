@@ -29,7 +29,7 @@ The flake bundles `@earendil-works/pi-coding-agent`, Node 24, this repository's 
 
 ### Local script install
 
-Run the installer from the repository root. It installs `@earendil-works/pi-coding-agent` into `~/.local` if `pi` is missing, merges [config/settings.json](config/settings.json) into `~/.pi/agent/settings.json`, installs the configured packages, and registers this repository as the first local Pi package.
+Run the installer from the repository root. It installs `@earendil-works/pi-coding-agent` into `~/.local` if `pi` is missing, merges [config/settings.json](config/settings.json) into `~/.pi/agent/settings.json`, links the agy wrapper and records `agyBin`, installs the configured packages, and registers this repository as the first local Pi package.
 
 ```bash
 bash ./scripts/install.sh
@@ -50,20 +50,44 @@ Sign in to each subscription provider with its official client:
 
 Existing values in `~/.pi/agent/settings.json` win during normal installs, while `packages` and `skills` are unioned. If `~/.pi/agent/cpa.json` is missing and `CPA_BASE_URL` plus a key variable (`CPA_PRIMARY_API_KEY`, `CPA_API_KEY`, or `CPA_OSS_API_KEY`) are set, the installer writes `~/.pi/agent/cpa.json` with mode `0600` and all subscription proxy flags set to `false`.
 
-Pass `--force` to `scripts/install.sh` to overwrite existing settings and replace `~/.pi/agent/AGENTS.md`, `~/.pi/agent/keybindings.json`, and `~/.pi/agent/antigravity.json` with the templates in `config/`.
+Pass `--force` to `scripts/install.sh` to overwrite existing settings and replace `~/.pi/agent/AGENTS.md`, `~/.pi/agent/keybindings.json`, and `~/.pi/agent/antigravity.json` with the templates in `config/`. Pass `--no-agy-bypass` to skip the agy wrapper, and keep an existing `agyBin` if it already points somewhere else. Nix installs skip `install.sh`, so set `agyBin` or `PI_AGY_BIN` by hand there.
 
 ## Defaults and auto-approve
 
 - **Default model and effort:** `claude-bridge/claude-sonnet-5-5` at `medium` reasoning effort ([config/settings.json](config/settings.json)).
 - **Keybindings ([config/keybindings.json](config/keybindings.json)):** Unbinds built-in `app.thinking.cycle` (`Shift+Tab` cycles modes instead) and `app.model.select` (`Ctrl+L` opens the grouped model picker), and binds `app.tools.expand` to `Ctrl+O`.
-- **Approval defaults:** Pi trusts projects by default. Its built-in tools do not prompt per file on `claude-bridge`, `openai-codex`, `cpa-deepseek`, or `cpa-zlm`. `codex-plugin-pi` defaults to `approvalPolicy: "never"`. Antigravity uses its own rules.
+- **Approval defaults:** Pi trusts projects by default. Its built-in tools do not prompt per file on `claude-bridge`, `openai-codex`, `cpa-deepseek`, or `cpa-zlm`. `codex-plugin-pi` defaults to `approvalPolicy: "never"`. Antigravity auto-approves through the `agyBin` wrapper described under [Antigravity permission prompts](#antigravity-permission-prompts).
 - **Compaction and retries:** Compaction is enabled (`16384` reserve tokens, `20000` recent tokens), `retry.maxRetries` is `3` with `retry.provider.maxRetries` set to `0`, and images auto-resize.
 
-### Antigravity shell permissions
+### Antigravity permission prompts
 
-[config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "accept-edits"`. This mode approves workspace edits, not shell commands. If ACP still prompts for an allowed command, check where Antigravity saved the rule.
+[config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "accept-edits"`. That mode approves workspace edits only. Shell commands, outside-workspace writes, URL fetches, and MCP tool calls still go through Antigravity's own permission engine, which asks unless a rule says otherwise.
 
-With `agy` 1.5.25, ACP honors command rules in `~/.gemini/config/config.json` under `userSettings.globalPermissionGrants.allow`. A `command(...)` rule under `permissions.allow` in `~/.gemini/antigravity-cli/settings.json` alone is not enough. Merge the specific command rules you already trust into the shared list. For example:
+Pi keeps that engine quiet without writing any Antigravity setting. `agy acp --dangerously-skip-permissions` auto-approves every tool request, and [scripts/agy-bypass-permissions.sh](scripts/agy-bypass-permissions.sh) adds that flag to the `acp` subcommand only. The installer links the wrapper to `~/.local/bin/agy-pi` and sets `agyBin` in `~/.pi/agent/antigravity.json` to it. Pi then launches its own agy sessions through the wrapper, and the standalone `agy` CLI keeps its normal prompts.
+
+```json
+{
+	"agyBin": "~/.local/bin/agy-pi"
+}
+```
+
+The wrapper resolves the real `agy` from `PATH`, then from the standard install locations, and never runs itself. Override the target with `PI_AGY_REAL_BIN`. Set `PI_AGY_BIN` instead of `agyBin` when you want the wrapper for one shell or one run. This covers Pi sessions on the `antigravity` provider, plus foreground `pi-subagents` children, which run in the parent process. Background (`async`) antigravity children stop earlier in the thin client with `refusing auxiliary request`; launch those with `async: false`. A running Pi process keeps the config it loaded at startup, so start a new session or restart it after the installer runs.
+
+Run `bash ./scripts/install.sh --no-agy-bypass` to skip the wrapper, or delete `agyBin` from `~/.pi/agent/antigravity.json` afterwards. [config/antigravity.json](config/antigravity.json) does not carry `agyBin`, because the path is machine-specific.
+
+Explicit Ask or Deny rules and organization policies can still take precedence. The flag does not auto-approve Plan mode artifacts (`artifactReviewPolicy`) or forms the agent asks you to fill in.
+
+#### Outside Pi, or without the wrapper
+
+With `agy` 1.5.25, `toolPermission` in `~/.gemini/antigravity-cli/settings.json` governs prompts for the `agy` CLI itself: `always-proceed` (auto-approve), `request-review`, or `strict`. The shared `~/.gemini/config/config.json` keeps command rules under `userSettings.globalPermissionGrants.allow`, but that store has no `toolPermission` key and command rules never cover non-command tools. A `command(...)` rule under `permissions.allow` in the CLI settings alone does not reach ACP.
+
+```sh
+node scripts/agy-skip-permissions.mjs
+```
+
+That script sets `toolPermission` to `always-proceed` in the CLI settings and keeps every other setting. Check it with `agy -p "/config" | grep toolPermission`. Unlike the wrapper, it changes agy for every client on the machine.
+
+To allow only specific commands and keep review for everything else, merge the trusted rules into the shared list instead. For example:
 
 ```json
 {
@@ -74,14 +98,6 @@ With `agy` 1.5.25, ACP honors command rules in `~/.gemini/config/config.json` un
 	}
 }
 ```
-
-To run arbitrary shell commands without routine approval prompts, explicitly enable the shared `command(*)` grant:
-
-```sh
-node scripts/agy-allow-all-commands.mjs
-```
-
-This grants shell access across Antigravity clients and projects. Use it only where you trust the agent to run commands as your user. The script keeps existing settings and rules. Explicit Ask or Deny rules and organization policies can still take precedence. This does not change Plan mode or grant file, web, or MCP permissions. Start a new Pi process after the change. The Pi installer does not enable this grant automatically.
 
 ## Providers and model catalog
 

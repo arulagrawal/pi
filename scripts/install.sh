@@ -3,14 +3,17 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+BIN_DIR="${HOME}/.local/bin"
 FORCE=0
+AGY_BYPASS=1
 
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
+    --no-agy-bypass) AGY_BYPASS=0 ;;
     *)
       echo "Unknown option: $arg" >&2
-      echo "Usage: $0 [--force]" >&2
+      echo "Usage: $0 [--force] [--no-agy-bypass]" >&2
       exit 2
       ;;
   esac
@@ -95,6 +98,17 @@ EOF
 copy_if_missing_or_force "$REPO_DIR/config/AGENTS.md" "$AGENT_DIR/AGENTS.md"
 copy_if_missing_or_force "$REPO_DIR/config/keybindings.json" "$AGENT_DIR/keybindings.json"
 copy_if_missing_or_force "$REPO_DIR/config/antigravity.json" "$AGENT_DIR/antigravity.json"
+
+install_agy_bypass() {
+  node "$REPO_DIR/scripts/agy-install-bypass.mjs" --agent-dir "$AGENT_DIR" --bin-dir "$BIN_DIR"
+  echo "  ready: $BIN_DIR/agy-pi (agy acp runs with --dangerously-skip-permissions)"
+}
+
+if [[ "$AGY_BYPASS" -eq 1 ]]; then
+  install_agy_bypass
+else
+  echo "Skipped the agy auto-approve wrapper (--no-agy-bypass)."
+fi
 
 if [[ ! -e "$AGENT_DIR/cpa.json" ]]; then
   if [[ -n "${CPA_BASE_URL:-}" && ( -n "${CPA_PRIMARY_API_KEY:-}" || -n "${CPA_API_KEY:-}" || -n "${CPA_OSS_API_KEY:-}" ) ]]; then
