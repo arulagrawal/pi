@@ -1,3 +1,5 @@
+import { dirname, join } from "node:path";
+
 export type AgentMode = "normal" | "poteto";
 export type CycleMode = "normal" | "plan" | "poteto";
 export type PlanBackend = "pi-plan-mode" | "agy-native";
@@ -20,7 +22,6 @@ export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
 export interface ModeEntryData {
 	readonly mode: AgentMode;
-	readonly pstackSkillPath?: string;
 }
 
 export function parseAgentMode(raw: string): AgentMode | undefined {
@@ -78,6 +79,35 @@ export function formatModeStatusText(mode: CycleMode): string {
 	return `mode: ${mode}`;
 }
 
+/**
+ * `findPotetoSkillPath` always resolves a `<skills>/poteto-mode/SKILL.md` path, so the
+ * sibling workflow skills sit two levels up. Routing paths follow that layout.
+ */
+export function pstackSkillsRoot(skillPath: string): string {
+	return dirname(dirname(skillPath));
+}
+
+const ROUTED_SKILLS: readonly (readonly [name: string, trigger: string])[] = [
+	["arena", "competing candidates for one-way-door work"],
+	["architect", "two sketches before a cross-boundary change"],
+	["swarm", "read-only multi-package audit"],
+	["interrogate", "adversarial review of a finished change"],
+	["thermos", "both thermo-nuclear reviews"],
+	["figure-it-out", "no narrower playbook fits"],
+];
+
+function buildSkillRoutingLines(skillPath: string): readonly string[] {
+	const skillsRoot = pstackSkillsRoot(skillPath);
+	return [
+		"Routed pstack skills. Pick the one that matches the task before exploring, and do not browse the skill folders:",
+		...ROUTED_SKILLS.map(
+			([name, trigger]) => `- ${name}: ${join(skillsRoot, name, "SKILL.md")} (${trigger})`,
+		),
+		`- other workflow skills: ${join(skillsRoot, "<name>", "SKILL.md")}`,
+		`- playbooks for every other task: ${join(skillsRoot, "poteto-mode", "playbooks", "<title>.md")}`,
+	];
+}
+
 export function buildPotetoPromptBlock(skillPath?: string): string {
 	const skillPointer = skillPath
 		? `The full pstack poteto-mode skill is installed at ${skillPath}. Read it and any referenced playbooks or principle skills on demand when a task triggers them.`
@@ -86,6 +116,7 @@ export function buildPotetoPromptBlock(skillPath?: string): string {
 	return [
 		"[POTETO MODE ACTIVE]",
 		skillPointer,
+		...(skillPath ? ["", ...buildSkillRoutingLines(skillPath)] : []),
 		"",
 		"Follow poteto-mode operating discipline:",
 		"1. First response: restate the user's goal and the smallest change that meets it, then act.",

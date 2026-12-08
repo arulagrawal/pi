@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import test from "node:test";
 import {
 	buildPotetoPromptBlock,
@@ -7,6 +8,7 @@ import {
 	nextCycleMode,
 	parseAgentMode,
 	parseEffortLevel,
+	pstackSkillsRoot,
 	selectPlanBackend,
 } from "../src/mode-state.ts";
 
@@ -73,4 +75,24 @@ test("buildPotetoPromptBlock includes skill path when discovered", () => {
 
 	const withoutSkill = buildPotetoPromptBlock();
 	assert.match(withoutSkill, /github\.com\/arulagrawal\/pstack/);
+});
+
+test("buildPotetoPromptBlock routes each workflow skill to its absolute path", () => {
+	const block = buildPotetoPromptBlock("/tmp/pstack/skills/poteto-mode/SKILL.md");
+
+	assert.equal(pstackSkillsRoot("/tmp/pstack/skills/poteto-mode/SKILL.md"), "/tmp/pstack/skills");
+	for (const skill of ["arena", "architect", "swarm", "interrogate", "thermos", "figure-it-out"]) {
+		assert.ok(
+			block.includes(join("/tmp/pstack/skills", skill, "SKILL.md")),
+			`block should route ${skill} to its skill file`,
+		);
+	}
+	assert.ok(block.includes(join("/tmp/pstack/skills", "poteto-mode", "playbooks", "<title>.md")));
+});
+
+test("buildPotetoPromptBlock omits routing paths when no skill is installed", () => {
+	const block = buildPotetoPromptBlock();
+
+	assert.doesNotMatch(block, /Routed pstack skills/);
+	assert.doesNotMatch(block, /SKILL\.md$/m);
 });

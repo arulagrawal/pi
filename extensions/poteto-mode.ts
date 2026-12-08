@@ -62,10 +62,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	}
 
 	function persistMode(): void {
-		const data: ModeEntryData = {
-			mode: activeMode,
-			...(pstackSkillPath ? { pstackSkillPath } : {}),
-		};
+		const data: ModeEntryData = { mode: activeMode };
 		pi.appendEntry(MODE_ENTRY_TYPE, data);
 	}
 

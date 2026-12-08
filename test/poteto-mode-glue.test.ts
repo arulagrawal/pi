@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,6 +11,18 @@ const extension = await loadExtension("poteto-mode");
 const CLAUDE_MODEL = { provider: "claude-bridge", id: "claude-sonnet-5-5", reasoning: true };
 const AGY_MODEL = { provider: "antigravity", id: "gemini-4-neon", reasoning: true };
 
+/**
+ * Seed the skill file inside the isolated agent dir so skill discovery does not
+ * depend on what pstack skill happens to be installed on the host.
+ */
+function plantSkillFixture(agentDir: string): string {
+	const skillDir = join(agentDir, "skills", "poteto-mode");
+	mkdirSync(skillDir, { recursive: true });
+	const skillPath = join(skillDir, "SKILL.md");
+	writeFileSync(skillPath, "# poteto-mode\n", "utf8");
+	return skillPath;
+}
+
 function setup(
 	t: test.TestContext,
 	options: {
@@ -20,9 +32,11 @@ function setup(
 		sessionEntries?: readonly unknown[];
 		branch?: readonly unknown[];
 		hasUI?: boolean;
+		plantSkill?: boolean;
 	} = {},
 ) {
 	const agentDir = mkdtempSync(join(tmpdir(), "pi-poteto-glue-"));
+	if (options.plantSkill ?? true) plantSkillFixture(agentDir);
 	const previous = process.env.PI_CODING_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	t.after(() => {
@@ -106,7 +120,7 @@ test("Shift+Tab from poteto returns to normal", async (t) => {
 
 	assert.equal(modeStatus(holder), "mode: normal");
 	assert.equal(fake.entries.at(-1)?.customType, "poteto-mode");
-	assert.equal((fake.entries.at(-1)?.data as { mode: string }).mode, "normal");
+	assert.deepEqual(fake.entries.at(-1)?.data, { mode: "normal" });
 });
 
 test("antigravity plan mode routes to the native agy agent mode", async (t) => {
@@ -308,6 +322,38 @@ test("before_agent_start injects the poteto prompt block only in poteto mode", a
 	assert.equal(injected.message.display, false);
 	assert.match(injected.message.content, /\[POTETO MODE ACTIVE\]/);
 	assert.match(injected.message.content, /poteto-mode\/SKILL\.md/);
+	assert.ok(
+		injected.message.content.includes(join(poteto.agentDir, "skills", "poteto-mode", "SKILL.md")),
+		"the block cites the discovered skill path",
+	);
+	assert.ok(
+		injected.message.content.includes(join(poteto.agentDir, "skills", "arena", "SKILL.md")),
+		"the block routes the arena skill without a lookup",
+	);
+});
+
+test("before_agent_start falls back to the generic sentence when no skill is installed", async (t) => {
+	const emptyHome = mkdtempSync(join(tmpdir(), "pi-poteto-home-"));
+	const previousHome = process.env.HOME;
+	process.env.HOME = emptyHome;
+	t.after(() => {
+		if (previousHome === undefined) delete process.env.HOME;
+		else process.env.HOME = previousHome;
+		rmSync(emptyHome, { recursive: true, force: true });
+	});
+
+	const { fake, ctx } = setup(t, { plantSkill: false });
+	await fake.fireEvent("session_start", {}, ctx);
+	await fake.fireCommand("mode", "poteto", ctx);
+
+	const injected = (await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx))[0] as {
+		message: { content: string };
+	};
+
+	assert.match(injected.message.content, /\[POTETO MODE ACTIVE\]/);
+	assert.match(injected.message.content, /read its poteto-mode SKILL\.md and playbooks on demand/);
+	assert.doesNotMatch(injected.message.content, /is installed at \//);
+	assert.doesNotMatch(injected.message.content, /Routed pstack skills/);
 });
 
 test("before_agent_start ignores non-user message types", async (t) => {
