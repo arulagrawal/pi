@@ -8,6 +8,12 @@ Keep prompt prefixes stable and work token-efficiently without lossy stdout wrap
 - Keep reasoning effort at `medium` by default. Raise to `high` only for stubborn bugs or approved architectural one-way doors.
 - Do not install or route commands through lossy CLI output rewriters (such as RTK); prefer native flags (`--quiet`, `--json`, bounded `rg` queries) that preserve exact file paths, line numbers, and exit codes.
 
+## Poteto mode entry
+- Restate the goal, take one discovery pass, then act. The first pass runs the project's own check (`npm test`, `node --test test/*.test.ts`, `scripts/verify.sh`) because a failing test names the target faster than reading docs.
+- When the request names a workflow ("test arena", "use the skill"), run that workflow. Do not survey the repo to invent a target. If none is named, use the first reproducible failing check.
+- Take model slugs and command paths from the project's own scripts instead of a separate lookup.
+- Read the loaded skill once in full. Then read only the files it names. Skip the README.
+
 ## Tooling workflow
 - Use `todo` to track multi-step tasks and dependencies before starting complex changes.
 - Use `ask` when requirements are genuinely ambiguous instead of guessing.
