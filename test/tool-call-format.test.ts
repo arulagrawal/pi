@@ -31,3 +31,27 @@ test("formatToolCallSummary formats community extension tools compactly", () => 
 		{ verb: "Delegated", detail: "scout" },
 	);
 });
+
+test("harness-prefixed tool names format like their pi equivalents", () => {
+	const cwd = "/repo";
+	assert.deepEqual(formatToolCallSummary("agy_bash", { command: "ls" }, cwd), formatToolCallSummary("bash", { command: "ls" }, cwd));
+	assert.deepEqual(
+		formatToolCallSummary("mcp__custom-tools__read", { path: "/repo/a.ts" }, cwd),
+		formatToolCallSummary("read", { path: "/repo/a.ts" }, cwd),
+	);
+	assert.equal(formatToolCallSummary("agy_search", { query: "foo" }, cwd).verb, "Explored");
+	assert.equal(formatToolCallSummary("agy_edit", { path: "/repo/a.ts" }, cwd).verb, "Edited");
+	assert.equal(formatToolCallSummary("agy_read", { path: "a.ts", line: 3, limit: 5 }, cwd).detail, "a.ts:3-7");
+	assert.deepEqual(formatToolCallSummary("agy_tool", { title: "Run schedule", tool: "schedule" }, cwd), { verb: "Tool", detail: "schedule" });
+});
+
+test("title-only harness calls drop the repeated action word", () => {
+	assert.deepEqual(formatToolCallSummary("agy_bash", { title: "Run ls -la" }, "/repo"), { verb: "Ran", detail: "ls -la" });
+	assert.deepEqual(formatToolCallSummary("agy_read", { title: "View a.ts" }, "/repo"), { verb: "Read", detail: "a.ts" });
+});
+
+test("unknown tools get a capitalized verb and a detail from common args", () => {
+	assert.deepEqual(formatToolCallSummary("codex_delegate", { prompt: "do a thing" }, "/repo"), { verb: "Codex delegate", detail: "do a thing" });
+	assert.equal(formatToolCallSummary("agent", { prompt: "p" }, "/repo").verb, "Delegated");
+	assert.equal(formatToolCallSummary("ask_user_question", {}, "/repo").verb, "Asked");
+});

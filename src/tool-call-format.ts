@@ -38,6 +38,14 @@ function readString(args: Record<string, unknown>, ...keys: string[]): string | 
 	return undefined;
 }
 
+const TITLE_ACTION_PREFIX = /^(?:run|read|view|edit|write|create|search|grep|find)\s+/i;
+
+/** Harness mirror tools often carry only a title such as "Run ls"; drop the action word the verb already says. */
+function readTitle(args: Record<string, unknown>): string | undefined {
+	const title = readString(args, "title");
+	return title?.replace(TITLE_ACTION_PREFIX, "") || undefined;
+}
+
 function summarizeArray(value: unknown): string | undefined {
 	if (!Array.isArray(value) || value.length === 0) return undefined;
 	const preview = value
@@ -47,22 +55,37 @@ function summarizeArray(value: unknown): string | undefined {
 	return value.length > 2 ? `${value.length} items: ${preview}` : preview;
 }
 
+const DELEGATION_TOOLS: ReadonlySet<string> = new Set(["agent", "send_message", "list_agents", "stop_agent", "contact_supervisor"]);
+
+function sentenceCase(text: string): string {
+	return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Maps harness-specific names (`agy_bash`, `mcp__server__read`) onto the canonical pi tool name. */
+export function canonicalToolName(toolName: string): string {
+	return toolName
+		.toLowerCase()
+		.replace(/^mcp__.+__/, "")
+		.replace(/^agy_/, "");
+}
+
 export function formatToolCallSummary(
 	toolName: string,
 	rawArgs: unknown,
 	cwd: string,
 ): ToolCallSummary {
 	const args = isRecord(rawArgs) ? rawArgs : {};
-	const lower = toolName.toLowerCase();
+	const lower = canonicalToolName(toolName);
 
 	if (lower === "bash" || lower === "powershell") {
-		const cmd = readString(args, "command", "cmd") ?? "...";
+		const cmd = readString(args, "command", "cmd") ?? readTitle(args) ?? "...";
 		return { verb: "Ran", detail: truncateInline(cmd) };
 	}
 
 	if (lower === "read") {
-		const path = readString(args, "path", "file_path") ?? "...";
-		const offset = typeof args.offset === "number" ? args.offset : undefined;
+		const path = readString(args, "path", "file_path") ?? readTitle(args) ?? "...";
+		const offset =
+			typeof args.offset === "number" ? args.offset : typeof args.line === "number" ? args.line : undefined;
 		const limit = typeof args.limit === "number" ? args.limit : undefined;
 		const suffix =
 			offset !== undefined && limit !== undefined
@@ -74,17 +97,17 @@ export function formatToolCallSummary(
 	}
 
 	if (lower === "edit") {
-		const path = readString(args, "path", "file_path") ?? "...";
+		const path = readString(args, "path", "file_path") ?? readTitle(args) ?? "...";
 		return { verb: "Edited", detail: compactPath(path, cwd) };
 	}
 
 	if (lower === "write") {
-		const path = readString(args, "path", "file_path") ?? "...";
+		const path = readString(args, "path", "file_path") ?? readTitle(args) ?? "...";
 		return { verb: "Wrote", detail: compactPath(path, cwd) };
 	}
 
-	if (lower === "grep" || lower === "find" || lower === "ls") {
-		const pattern = readString(args, "pattern", "query", "path") ?? ".";
+	if (lower === "grep" || lower === "find" || lower === "ls" || lower === "search") {
+		const pattern = readString(args, "pattern", "query", "path") ?? readTitle(args) ?? ".";
 		return { verb: "Explored", detail: truncateInline(pattern) };
 	}
 
@@ -107,20 +130,28 @@ export function formatToolCallSummary(
 		};
 	}
 
-	if (lower.includes("subagent") || lower === "bg_wait") {
-		const agent = readString(args, "agent", "role", "name") ?? readString(args, "task", "prompt") ?? lower;
+	if (DELEGATION_TOOLS.has(lower) || lower.includes("subagent") || lower === "bg_wait") {
+		const agent =
+			readString(args, "agent", "agentRole", "role", "name") ??
+			readString(args, "task", "prompt", "action", "title") ??
+			lower;
 		return { verb: "Delegated", detail: truncateInline(agent) };
 	}
 
-	if (lower === "ask" || lower === "plan_mode_question") {
+	if (lower === "ask" || lower === "ask_user_question" || lower === "plan_mode_question") {
 		return { verb: "Asked", detail: "user input" };
 	}
 
+	if (lower === "tool") {
+		const target = readString(args, "tool", "title", "command") ?? "tool";
+		return { verb: "Tool", detail: truncateInline(target) };
+	}
+
 	const firstVal =
-		readString(args, "path", "url", "query", "command", "action", "name", "id") ??
+		readString(args, "path", "url", "query", "command", "action", "name", "id", "prompt", "task", "claim", "title", "scope", "jobId", "reason") ??
 		summarizeArray(args.queries ?? args.urls ?? args.paths ?? args.tools);
 	return {
-		verb: toolName.replace(/_/g, " "),
+		verb: sentenceCase(lower.replace(/_/g, " ")),
 		detail: firstVal ? truncateInline(firstVal) : "",
 	};
 }

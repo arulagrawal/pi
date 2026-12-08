@@ -177,3 +177,14 @@ test("expanded results with no text render nothing", () => {
 	);
 	assert.deepEqual(linesOf(component), []);
 });
+test("renderCall looks identical for native, Antigravity, and MCP-bridged tool names", () => {
+	const { build, theme } = setup();
+	const render = (name: string, args: Record<string, unknown>) =>
+		textOf(build(name).renderCall(args, theme, renderContext()));
+
+	const native = render("bash", { command: "gh repo create x --private" });
+	assert.match(native, /● Ran \(gh repo create x --private\) \(ctrl\+o to expand\)/);
+	assert.equal(render("agy_bash", { command: "gh repo create x --private", kind: "execute" }), native);
+	assert.equal(render("mcp__custom-tools__bash", { command: "gh repo create x --private" }), native);
+	assert.equal(render("agy_bash", { title: "Run gh repo create x --private" }), native);
+});
