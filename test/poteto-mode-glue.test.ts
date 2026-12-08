@@ -90,17 +90,48 @@ test("the --poteto flag forces poteto mode when no entry exists", async (t) => {
 	assert.equal(modeStatus(holder), "mode: poteto");
 });
 
-test("Shift+Tab cycles normal to plan by asking pi plan mode to start", async (t) => {
+test("Shift+Tab cycles normal -> poteto -> plan -> normal without sending /plan commands when idle", async (t) => {
 	const { fake, holder, ctx } = setup(t);
 	await fake.fireEvent("session_start", {}, ctx);
 
 	await fake.fireShortcut("shift+tab", ctx);
+	assert.equal(modeStatus(holder), "mode: poteto");
+	assert.equal(fake.userMessages.length, 0);
 
-	assert.deepEqual(fake.userMessages.at(-1)?.text, "/plan start");
+	await fake.fireShortcut("shift+tab", ctx);
+	assert.equal(modeStatus(holder), "mode: plan");
+	assert.equal(fake.userMessages.length, 0, "entering plan mode must not eagerly send /plan start");
+
+	await fake.fireShortcut("shift+tab", ctx);
+	assert.equal(modeStatus(holder), "mode: normal");
+	assert.equal(fake.userMessages.length, 0, "leaving pending plan mode must not send /plan off");
+	assert.equal(fake.entries.at(-1)?.customType, "poteto-mode");
+	assert.deepEqual(fake.entries.at(-1)?.data, { mode: "normal" });
+});
+
+test("pending plan mode activates /plan start on the first user input", async (t) => {
+	const { fake, holder, ctx } = setup(t);
+	await fake.fireEvent("session_start", {}, ctx);
+
+	await fake.fireCommand("mode", "plan", ctx);
+	assert.equal(modeStatus(holder), "mode: plan");
+	assert.equal(fake.userMessages.length, 0);
+
+	// Extension-sourced inputs must not trigger activation.
+	await fake.fireEvent("input", { text: "internal", source: "extension" }, ctx);
+	assert.equal(fake.userMessages.length, 0);
+	assert.equal(modeStatus(holder), "mode: plan");
+
+	// First real user prompt triggers /plan start and hands status ownership to pi-plan-mode.
+	await fake.fireEvent("input", { text: "plan the migration", source: "interactive" }, ctx);
+	assert.deepEqual(
+		fake.userMessages.map((message) => message.text),
+		["/plan start"],
+	);
 	assert.equal(modeStatus(holder), "mode: normal");
 });
 
-test("Shift+Tab from plan to poteto asks pi plan mode to stop, then announces poteto", async (t) => {
+test("Shift+Tab from active pi-plan-mode asks pi plan mode to stop and returns to normal", async (t) => {
 	const { fake, holder, ctx } = setup(t, {
 		branch: [{ type: "custom", customType: "plan-mode-state", data: { enabled: true } }],
 	});
@@ -109,23 +140,12 @@ test("Shift+Tab from plan to poteto asks pi plan mode to stop, then announces po
 	await fake.fireShortcut("shift+tab", ctx);
 
 	assert.deepEqual(fake.userMessages.map((message) => message.text), ["/plan off"]);
-	assert.equal(modeStatus(holder), "mode: poteto");
-	assert.match(holder.notifications.at(-1)!.message, /Switched to poteto mode/);
-});
-
-test("Shift+Tab from poteto returns to normal", async (t) => {
-	const { fake, holder, ctx } = await startInMode(t, "poteto");
-
-	await fake.fireShortcut("shift+tab", ctx);
-
 	assert.equal(modeStatus(holder), "mode: normal");
-	assert.equal(fake.entries.at(-1)?.customType, "poteto-mode");
-	assert.deepEqual(fake.entries.at(-1)?.data, { mode: "normal" });
+	assert.match(holder.notifications.at(-1)!.message, /Switched to normal mode/);
 });
 
 test("antigravity plan mode routes to the native agy agent mode", async (t) => {
-	const { fake, holder, ctx } = setup(t, { model: AGY_MODEL });
-	await fake.fireEvent("session_start", {}, ctx);
+	const { fake, holder, ctx } = await startInMode(t, "poteto", { model: AGY_MODEL });
 
 	await fake.fireShortcut("shift+tab", ctx);
 
@@ -134,8 +154,7 @@ test("antigravity plan mode routes to the native agy agent mode", async (t) => {
 });
 
 test("leaving agy plan mode restores accept-edits before switching mode", async (t) => {
-	const { fake, holder, ctx } = setup(t, { model: AGY_MODEL });
-	await fake.fireEvent("session_start", {}, ctx);
+	const { fake, holder, ctx } = await startInMode(t, "poteto", { model: AGY_MODEL });
 
 	await fake.fireShortcut("shift+tab", ctx);
 	await fake.fireShortcut("shift+tab", ctx);
@@ -144,7 +163,7 @@ test("leaving agy plan mode restores accept-edits before switching mode", async 
 		fake.userMessages.map((message) => message.text),
 		["/agy agent-mode plan", "/agy agent-mode accept-edits"],
 	);
-	assert.equal(modeStatus(holder), "mode: poteto");
+	assert.equal(modeStatus(holder), "mode: normal");
 });
 
 test("Ctrl+Alt+O toggles poteto mode from normal", async (t) => {
@@ -372,7 +391,7 @@ test("session_shutdown restores accept-edits when leaving agy plan mode", async 
 		"utf8",
 	);
 	await fake.fireEvent("session_start", {}, ctx);
-	await fake.fireShortcut("shift+tab", ctx);
+	await fake.fireCommand("mode", "plan", ctx);
 
 	await fake.fireEvent("session_shutdown", {}, ctx);
 

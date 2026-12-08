@@ -32,10 +32,10 @@ test("parseEffortLevel parses canonical levels and short aliases", () => {
 	assert.equal(parseEffortLevel("turbo"), undefined);
 });
 
-test("nextCycleMode rotates normal -> plan -> poteto -> normal", () => {
-	assert.equal(nextCycleMode("normal"), "plan");
-	assert.equal(nextCycleMode("plan"), "poteto");
-	assert.equal(nextCycleMode("poteto"), "normal");
+test("nextCycleMode rotates normal -> poteto -> plan -> normal", () => {
+	assert.equal(nextCycleMode("normal"), "poteto");
+	assert.equal(nextCycleMode("poteto"), "plan");
+	assert.equal(nextCycleMode("plan"), "normal");
 });
 
 test("isPlanModeEnabledInEntries reads latest plan-mode-state entry", () => {

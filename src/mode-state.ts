@@ -51,10 +51,10 @@ export function parseEffortLevel(raw: string): EffortLevel | undefined {
 export function nextCycleMode(current: CycleMode): CycleMode {
 	switch (current) {
 		case "normal":
-			return "plan";
-		case "plan":
 			return "poteto";
 		case "poteto":
+			return "plan";
+		case "plan":
 			return "normal";
 		default: {
 			const _exhaustive: never = current;

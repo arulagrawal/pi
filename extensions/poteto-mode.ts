@@ -44,10 +44,15 @@ function findPotetoSkillPath(agentDir: string): string | undefined {
 	return undefined;
 }
 
+type LocalPlanState =
+	| { readonly kind: "none" }
+	| { readonly kind: "agy-active" }
+	| { readonly kind: "pi-pending" };
+
 export default function potetoModeExtension(pi: ExtensionAPI): void {
 	const agentDir = getAgentDir();
 	let activeMode: AgentMode = "normal";
-	let agyPlanActive = false;
+	let planOverlay: LocalPlanState = { kind: "none" };
 	let pstackSkillPath = findPotetoSkillPath(agentDir);
 
 	pi.registerFlag("poteto", {
@@ -57,7 +62,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	});
 
 	function syncStatus(ctx: ExtensionContext): void {
-		const displayed: CycleMode = agyPlanActive ? "plan" : activeMode;
+		const displayed: CycleMode = planOverlay.kind !== "none" ? "plan" : activeMode;
 		ctx.ui.setStatus(MODE_STATUS_KEY, formatModeStatusText(displayed));
 	}
 
@@ -68,9 +73,9 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 
 	function currentCycleMode(ctx: ExtensionContext): CycleMode {
 		if (selectPlanBackend(ctx.model?.provider) === "agy-native") {
-			return agyPlanActive ? "plan" : activeMode;
+			return planOverlay.kind === "agy-active" ? "plan" : activeMode;
 		}
-		if (isPlanModeEnabledInEntries(ctx.sessionManager.getBranch())) {
+		if (planOverlay.kind === "pi-pending" || isPlanModeEnabledInEntries(ctx.sessionManager.getBranch())) {
 			return "plan";
 		}
 		return activeMode;
@@ -119,24 +124,26 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 				if (activeMode !== "normal") {
 					applyMode("normal", ctx, false);
 				}
-				if (!agyPlanActive) {
-					agyPlanActive = true;
+				if (planOverlay.kind !== "agy-active") {
+					planOverlay = { kind: "agy-active" };
 					syncStatus(ctx);
 					setAgyPlanModeActive(true);
 				}
 				return;
 			}
 
-			if (agyPlanActive) {
-				agyPlanActive = false;
+			if (planOverlay.kind === "agy-active") {
+				planOverlay = { kind: "none" };
 				setAgyPlanModeActive(false);
+			} else if (planOverlay.kind === "pi-pending") {
+				planOverlay = { kind: "none" };
 			}
 			applyMode(target, ctx, true);
 			return;
 		}
 
-		if (agyPlanActive) {
-			agyPlanActive = false;
+		if (planOverlay.kind === "agy-active") {
+			planOverlay = { kind: "none" };
 		}
 
 		const wasPiPlan = isPlanModeEnabledInEntries(ctx.sessionManager.getBranch());
@@ -145,12 +152,15 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 			if (activeMode !== "normal") {
 				applyMode("normal", ctx, false);
 			}
-			if (!wasPiPlan) {
-				setPiPlanModeActive(true);
+			if (!wasPiPlan && planOverlay.kind !== "pi-pending") {
+				planOverlay = { kind: "pi-pending" };
+				syncStatus(ctx);
+				ctx.ui.notify("Switched to plan mode.", "info");
 			}
 			return;
 		}
 
+		planOverlay = { kind: "none" };
 		if (wasPiPlan) {
 			setPiPlanModeActive(false);
 		}
@@ -227,8 +237,8 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 				}
 				const choice = await ctx.ui.select(`Select mode (current: ${current})`, [
 					"normal - Standard Pi coding agent",
-					"plan - Read-only planning mode",
 					"poteto - pstack poteto-mode discipline",
+					"plan - Read-only planning mode",
 				]);
 				if (!choice) return;
 				if (choice.startsWith("plan")) {
@@ -256,7 +266,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.registerShortcut(Key.shift("tab"), {
-		description: "Cycle mode: normal -> plan -> poteto",
+		description: "Cycle mode: normal -> poteto -> plan",
 		handler: async (ctx) => {
 			const next = nextCycleMode(currentCycleMode(ctx));
 			transitionToCycleMode(next, ctx);
@@ -291,6 +301,21 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		};
 	});
 
+	pi.on("input", async (event, ctx) => {
+		if (planOverlay.kind !== "pi-pending") return;
+		if (event.source === "extension") return;
+		if (event.text.trim().length === 0 && !(event.images && event.images.length > 0)) return;
+
+		planOverlay = { kind: "none" };
+		syncStatus(ctx);
+
+		if (selectPlanBackend(ctx.model?.provider) === "pi-plan-mode") {
+			if (!isPlanModeEnabledInEntries(ctx.sessionManager.getBranch())) {
+				setPiPlanModeActive(true);
+			}
+		}
+	});
+
 	pi.on("before_agent_start", async (event) => {
 		if (event.messageType !== "user") return;
 		if (activeMode !== "poteto") return;
@@ -317,13 +342,13 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		}
 
 		activeMode = restoredMode;
-		agyPlanActive = false;
+		planOverlay = { kind: "none" };
 		syncStatus(ctx);
 	});
 
 	pi.on("session_shutdown", () => {
-		if (!agyPlanActive) return;
-		agyPlanActive = false;
+		if (planOverlay.kind !== "agy-active") return;
+		planOverlay = { kind: "none" };
 		const agyConfigPath = join(agentDir, "antigravity.json");
 		try {
 			if (!existsSync(agyConfigPath)) return;
