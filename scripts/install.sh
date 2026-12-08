@@ -45,7 +45,19 @@ copy_if_missing_or_force() {
   fi
 }
 
+patch_pi_runtime() {
+  local pi_bin pi_real pkg_dir
+  pi_bin="$(command -v pi || true)"
+  [[ -n "$pi_bin" ]] || return 0
+  pi_real="$(realpath "$pi_bin")"
+  pkg_dir="$(cd "$(dirname "$pi_real")/../.." && pwd)"
+  if [[ -d "$pkg_dir/dist/bundle/chunks" && -w "$pkg_dir/dist/bundle/chunks" ]]; then
+    node "$REPO_DIR/scripts/patch-runtime.mjs" "$pkg_dir"
+  fi
+}
+
 ensure_pi
+patch_pi_runtime
 mkdir -p "$AGENT_DIR"
 
 node - "$REPO_DIR/config/settings.json" "$AGENT_DIR/settings.json" "$REPO_DIR" "$FORCE" << 'EOF'

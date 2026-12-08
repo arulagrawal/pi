@@ -24,17 +24,23 @@ export function collapseExtensionIssues(source) {
 export function patchRuntime(packageDir) {
 	const chunksDir = join(packageDir, "dist", "bundle", "chunks");
 	const patched = [];
+	const alreadyPatched = [];
 	for (const name of readdirSync(chunksDir)) {
 		if (!name.endsWith(".js")) continue;
 		const path = join(chunksDir, name);
-		const next = collapseExtensionIssues(readFileSync(path, "utf8"));
+		const source = readFileSync(path, "utf8");
+		if (source.includes(COLLAPSED_EXTENSION_ISSUES_BLOCK)) {
+			alreadyPatched.push(path);
+			continue;
+		}
+		const next = collapseExtensionIssues(source);
 		if (next === undefined) continue;
 		writeFileSync(path, next, "utf8");
 		patched.push(path);
 	}
-	if (patched.length !== 1) {
+	if (patched.length + alreadyPatched.length !== 1) {
 		throw new Error(
-			`Expected exactly one chunk with the [Extension issues] block, patched ${patched.length}. Update scripts/patch-runtime.mjs for this pi version.`,
+			`Expected exactly one chunk with the [Extension issues] block, patched ${patched.length} (already patched ${alreadyPatched.length}). Update scripts/patch-runtime.mjs for this pi version.`,
 		);
 	}
 	return patched;
@@ -46,5 +52,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 		console.error("Usage: patch-runtime.mjs <pi-coding-agent package dir>");
 		process.exit(2);
 	}
-	for (const path of patchRuntime(packageDir)) console.log(`patched ${path}`);
+	const patched = patchRuntime(packageDir);
+	if (patched.length === 0) {
+		console.log("already patched");
+	} else {
+		for (const path of patched) console.log(`patched ${path}`);
+	}
 }
