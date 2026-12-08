@@ -4,6 +4,7 @@
   "defaultModel": "claude-sonnet-5-5",
   "defaultThinkingLevel": "medium",
   "hideThinkingBlock": true,
+  "quietStartup": "header",
   "defaultProjectTrust": "always",
   "cacheWarming": "idle",
   "notices": {

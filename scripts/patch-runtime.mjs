@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+// Patches the bundled pi-coding-agent at Nix build time.
+// Usage: node patch-runtime.mjs <pi-coding-agent package dir>
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const EXTENSION_ISSUES_BLOCK =
+	"this.loadedResourcesContainer.addChild(new ThemedText(()=>`${theme.fg(\"warning\",\"[Extension issues]\")}\n${warningLines()}`,0,0))";
+
+// Collapsed by default to one summary line; the startup expand key (ctrl+o) shows the full list.
+const COLLAPSED_EXTENSION_ISSUES_BLOCK =
+	"this.loadedResourcesContainer.addChild(new ExpandableText(()=>{let errors=extensionDiagnostics.filter(d=>d.type===\"error\").length,warnings=extensionDiagnostics.length-errors,counts=[errors>0?`${errors} error${errors===1?\"\":\"s\"}`:\"\",warnings>0?`${warnings} warning${warnings===1?\"\":\"s\"}`:\"\"].filter(Boolean).join(\", \");return`${theme.fg(\"warning\",\"[Extension issues]\")} ${theme.fg(\"dim\",`${counts} (${keyText(\"app.tools.expand\")} to expand)`)}`},()=>`${theme.fg(\"warning\",\"[Extension issues]\")}\n${warningLines()}`,this.getStartupExpansionState(),0,0))";
+
+export function collapseExtensionIssues(source) {
+	const first = source.indexOf(EXTENSION_ISSUES_BLOCK);
+	if (first === -1) return undefined;
+	if (source.indexOf(EXTENSION_ISSUES_BLOCK, first + 1) !== -1) {
+		throw new Error("[Extension issues] block appears more than once");
+	}
+	return source.replace(EXTENSION_ISSUES_BLOCK, COLLAPSED_EXTENSION_ISSUES_BLOCK);
+}
+
+export function patchRuntime(packageDir) {
+	const chunksDir = join(packageDir, "dist", "bundle", "chunks");
+	const patched = [];
+	for (const name of readdirSync(chunksDir)) {
+		if (!name.endsWith(".js")) continue;
+		const path = join(chunksDir, name);
+		const next = collapseExtensionIssues(readFileSync(path, "utf8"));
+		if (next === undefined) continue;
+		writeFileSync(path, next, "utf8");
+		patched.push(path);
+	}
+	if (patched.length !== 1) {
+		throw new Error(
+			`Expected exactly one chunk with the [Extension issues] block, patched ${patched.length}. Update scripts/patch-runtime.mjs for this pi version.`,
+		);
+	}
+	return patched;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+	const packageDir = process.argv[2];
+	if (!packageDir) {
+		console.error("Usage: patch-runtime.mjs <pi-coding-agent package dir>");
+		process.exit(2);
+	}
+	for (const path of patchRuntime(packageDir)) console.log(`patched ${path}`);
+}
