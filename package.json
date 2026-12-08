@@ -29,5 +29,8 @@
     "test": "node --test test/*.test.ts",
     "install:agent": "bash ./scripts/install.sh",
     "verify": "bash ./scripts/verify.sh"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
   }
 }
