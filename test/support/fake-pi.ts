@@ -170,6 +170,8 @@ export interface PendingCustom {
 export interface FakeCtxOptions {
 	readonly cwd?: string;
 	readonly hasUI?: boolean;
+	readonly editorText?: string;
+	readonly idle?: boolean;
 	readonly model?: { provider: string; id: string; reasoning?: boolean } | undefined;
 	readonly models?: readonly any[];
 	readonly providerDisplayNames?: Record<string, string>;
@@ -184,7 +186,8 @@ export interface FakeCtxOptions {
 export interface FakeCtx {
 	readonly ctx: any;
 	readonly notifications: RecordedNotification[];
-	readonly statuses: Map<string, string>;
+	readonly statuses: Map<string, string | undefined>;
+	readonly editorState: { text: string; idle: boolean; aborts: number };
 	readonly customCalls: PendingCustom[];
 	readonly footerCalls: AnyHandler[];
 	readonly editorCalls: AnyHandler[];
@@ -213,7 +216,8 @@ export function createFakeTui(columns = 100, renderRequests: { count: number } =
 
 export function createFakeCtx(options: FakeCtxOptions = {}): FakeCtx {
 	const notifications: RecordedNotification[] = [];
-	const statuses = new Map<string, string>();
+	const statuses = new Map<string, string | undefined>();
+	const editorState = { text: options.editorText ?? "", idle: options.idle ?? true, aborts: 0 };
 	const customCalls: PendingCustom[] = [];
 	const footerCalls: AnyHandler[] = [];
 	const editorCalls: AnyHandler[] = [];
@@ -227,8 +231,17 @@ export function createFakeCtx(options: FakeCtxOptions = {}): FakeCtx {
 		cwd: options.cwd ?? "/tmp/fake-cwd",
 		hasUI: options.hasUI ?? true,
 		model: options.model,
+		isIdle: () => editorState.idle,
+		abort: () => {
+			editorState.aborts += 1;
+			editorState.idle = true;
+		},
 		ui: {
 			theme,
+			getEditorText: () => editorState.text,
+			setEditorText: (text: string) => {
+				editorState.text = text;
+			},
 			notify(message: string, level = "info") {
 				notifications.push({ message, level });
 			},
@@ -242,7 +255,7 @@ export function createFakeCtx(options: FakeCtxOptions = {}): FakeCtx {
 					customCalls[customCalls.length - 1] = { factory, resolve };
 				});
 			},
-			setStatus(key: string, text: string) {
+			setStatus(key: string, text: string | undefined) {
 				statuses.set(key, text);
 			},
 			setFooter(factory: AnyHandler) {
@@ -280,6 +293,7 @@ export function createFakeCtx(options: FakeCtxOptions = {}): FakeCtx {
 		ctx,
 		notifications,
 		statuses,
+		editorState,
 		customCalls,
 		footerCalls,
 		editorCalls,

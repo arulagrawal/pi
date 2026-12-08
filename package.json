@@ -14,6 +14,7 @@
       "./extensions/pasted-image-chips.ts",
       "./extensions/minimal-statusline.ts",
       "./extensions/minimal-tool-calls.ts",
+      "./extensions/message-delivery.ts",
       "./extensions/model-picker.ts",
       "./extensions/todo-click.ts",
       "./extensions/thinking-collapse.ts"

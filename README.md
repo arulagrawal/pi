@@ -104,6 +104,7 @@ Run `/cpa-refresh` in Pi to re-poll `/v1/models` live. Run `/cpa-status` to insp
 - **Effort control (`/effort`):** Opens a model-aware effort picker, or accepts a level directly (`/effort off`, `/effort low`, `/effort medium`, `/effort high`, `/effort xhigh`, `/effort max`).
 - **Poteto mode (`/poteto`, `/mode poteto`, or `Ctrl+Alt+O`):** Applies `pstack` poteto-mode discipline (restates goal first, caps default effort at `medium`, stays single-threaded under 8 files, verifies deterministically). Resolves `poteto-mode/SKILL.md` from `git/github.com/arulagrawal/pstack/pi/skills/` first, with local fallbacks.
 - **Plan mode (`/plan` or `Shift+Tab`):** Uses `npm:@narumitw/pi-plan-mode` on standard providers for read-only exploration and plan review. On `antigravity/*` models, automatically routes to Antigravity's native `/agy agent-mode plan` and restores `accept-edits` when leaving plan mode or shutting down.
+- **Message delivery (`Enter`, `Alt+Enter`, `Ctrl+Q`):** [extensions/message-delivery.ts](extensions/message-delivery.ts) makes deferral honest. While the model works, `Enter` holds the message until the turn ends, `Alt+Enter` inserts it at the next tool boundary, and `Ctrl+Q` interrupts the model and sends now (typed text plus anything already queued). Pending rows read `Queued until this turn ends` or `Queued for the next step`, a notice says `not sent yet`, and every turn carries a hidden note so the model knows a message was delayed or cut its previous answer short.
 - **pstack skills:** `git:github.com/arulagrawal/pstack` is registered in [config/settings.json](config/settings.json), loading `git/github.com/arulagrawal/pstack/pi/skills` without `pstack/pi/pi/index.ts` so its tools do not collide with `pi-subagents` and `pi-ask-question-lite`.
 
 ## Statusline, prompt, and tool calls
@@ -134,6 +135,7 @@ Provided by [extensions/minimal-statusline.ts](extensions/minimal-statusline.ts)
 | Minimal tool calls | `extensions/minimal-tool-calls.ts` | Unboxed single-line tool output with `Ctrl+O` expand |
 | Thinking collapse | `extensions/thinking-collapse.ts` | Collapses thinking for all models behind a `∴ thinking` label. Click a run to expand it, `ctrl+t` toggles all |
 | Prompt and image pasting | `extensions/pasted-image-chips.ts` | `>` prompt prefix, `/model` hook, and `[pasted image N]` chips for Rex/local image paths |
+| Message delivery | `extensions/message-delivery.ts` | `Enter` waits for the turn, `Alt+Enter` goes to the next step, `Ctrl+Q` sends now |
 | Web search and PDFs | `npm:pi-web-access` | Keyless search plus `unpdf` extraction |
 | Subagents | `npm:pi-subagents` | Foreground and background child sessions |
 | Planning mode | `npm:@narumitw/pi-plan-mode` | Read-only exploration and plan review on non-Antigravity providers |
