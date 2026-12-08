@@ -1,0 +1,224 @@
+{
+  description = "Custom Pi coding agent configuration and bundled runtime";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  };
+
+  outputs =
+    { self, nixpkgs }:
+    let
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+        "aarch64-darwin"
+      ];
+
+      forAllSystems =
+        f:
+        nixpkgs.lib.genAttrs systems (
+          system:
+          f {
+            inherit system;
+            pkgs = import nixpkgs { inherit system; };
+          }
+        );
+    in
+    {
+      packages = forAllSystems (
+        { pkgs, system }:
+        let
+          inherit (pkgs) lib;
+          nodejs = pkgs.nodejs_24;
+
+          configSrc = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./package.json
+              ./config
+              ./extensions
+              ./src
+              ./scripts/nix-hydrate.ts
+              ./nix/package.json
+            ];
+          };
+
+          configPkg = pkgs.stdenvNoCC.mkDerivation {
+            pname = "arul-pi-config";
+            version = "1.0.0";
+            src = configSrc;
+
+            dontBuild = true;
+            installPhase = ''
+              runHook preInstall
+              mkdir -p "$out"
+              cp -r . "$out/"
+              runHook postInstall
+            '';
+          };
+
+          piTuiNativeSubdir =
+            {
+              "x86_64-linux" = "linux/prebuilds/linux-x64";
+              "aarch64-linux" = "linux/prebuilds/linux-arm64";
+              "aarch64-darwin" = "darwin/prebuilds/darwin-arm64";
+            }
+            .${system};
+
+          runtimePkg = pkgs.buildNpmPackage {
+            pname = "arul-pi-runtime";
+            version = "1.8.0";
+            src = ./nix;
+            inherit nodejs;
+
+            npmDepsHash = "sha256-+23H9HTamostauEqXU8/6Y1+YYyQyVd7Nb96mB5nUA0=";
+            dontNpmBuild = true;
+            dontStrip = true;
+            npmFlags = [ "--ignore-scripts" ];
+
+            nativeBuildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              pkgs.autoPatchelfHook
+            ];
+
+            buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              pkgs.libxcb
+            ];
+
+            installPhase = ''
+              runHook preInstall
+              mkdir -p "$out/lib"
+              cp -r node_modules "$out/lib/node_modules"
+
+              # Prune foreign-platform native prebuilds so autoPatchelfHook only inspects host binaries.
+              piTuiNative="$out/lib/node_modules/@earendil-works/pi-tui/native"
+              if [ -d "$piTuiNative" ]; then
+                for osDir in darwin linux win32; do
+                  if [ -d "$piTuiNative/$osDir" ]; then
+                    case "${piTuiNativeSubdir}" in
+                      "$osDir/"*)
+                        keepArch="$(basename "${piTuiNativeSubdir}")"
+                        for archDir in "$piTuiNative/$osDir/prebuilds/"*; do
+                          if [ -d "$archDir" ] && [ "$(basename "$archDir")" != "$keepArch" ]; then
+                            rm -rf "$archDir"
+                          fi
+                        done
+                        ;;
+                      *)
+                        rm -rf "$piTuiNative/$osDir"
+                        ;;
+                    esac
+                  fi
+                done
+              fi
+              runHook postInstall
+            '';
+          };
+
+          piWrapped = pkgs.stdenvNoCC.mkDerivation {
+            pname = "pi";
+            version = "1.8.0";
+            dontUnpack = true;
+            dontBuild = true;
+
+            installPhase = ''
+              runHook preInstall
+              mkdir -p "$out/bin"
+              cat > "$out/bin/pi" <<'EOF'
+              #!${pkgs.runtimeShell}
+              set -euo pipefail
+
+              export PATH="@out@/bin''${PATH:+:$PATH}:@fallbackPath@"
+
+              "@node@" "@configPkg@/scripts/nix-hydrate.ts" \
+                --store-package-dir "@configPkg@" \
+                --store-node-modules-dir "@runtimePkg@/lib/node_modules" \
+                --runtime-manifest "@configPkg@/nix/package.json" \
+                -- "$@"
+
+              exec "@node@" "@runtimePkg@/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" "$@"
+              EOF
+              substituteInPlace "$out/bin/pi" \
+                --replace-fail "@out@" "$out" \
+                --replace-fail "@fallbackPath@" "${lib.makeBinPath [ nodejs pkgs.git pkgs.ripgrep pkgs.fd ]}" \
+                --replace-fail "@node@" "${nodejs}/bin/node" \
+                --replace-fail "@configPkg@" "${configPkg}" \
+                --replace-fail "@runtimePkg@" "${runtimePkg}"
+              chmod +x "$out/bin/pi"
+              runHook postInstall
+            '';
+
+            meta = {
+              description = "Custom Pi coding agent with ToS-safe multi-provider routing and extensions";
+              mainProgram = "pi";
+              platforms = systems;
+            };
+          };
+        in
+        {
+          default = piWrapped;
+          pi = piWrapped;
+          runtime = runtimePkg;
+          config = configPkg;
+        }
+      );
+
+      apps = forAllSystems (
+        { system, ... }:
+        {
+          default = {
+            type = "app";
+            program = "${self.packages.${system}.default}/bin/pi";
+            meta = self.packages.${system}.default.meta;
+          };
+        }
+      );
+
+      checks = forAllSystems (
+        { pkgs, system }:
+        let
+          nodejs = pkgs.nodejs_24;
+          runtimePkg = self.packages.${system}.runtime;
+          testSrc = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./package.json
+              ./config
+              ./extensions
+              ./src
+              ./scripts
+              ./test
+              ./nix/package.json
+            ];
+          };
+          inherit (pkgs) lib;
+        in
+        {
+          unit-tests = pkgs.runCommand "arul-pi-config-unit-tests" { } ''
+            cp -r "${testSrc}" work
+            chmod -R u+w work
+            ln -s "${runtimePkg}/lib/node_modules" work/node_modules
+            cd work
+            HOME="$TMPDIR" \
+            PI_CODING_AGENT_PACKAGE="${runtimePkg}/lib/node_modules/@earendil-works/pi-coding-agent" \
+            "${nodejs}/bin/node" --test test/*.test.ts
+            touch "$out"
+          '';
+        }
+      );
+
+      devShells = forAllSystems (
+        { pkgs, system }:
+        {
+          default = pkgs.mkShell {
+            packages = [
+              pkgs.nodejs_24
+              pkgs.git
+              pkgs.ripgrep
+              pkgs.fd
+              self.packages.${system}.default
+            ];
+          };
+        }
+      );
+    };
+}

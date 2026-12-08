@@ -4,6 +4,31 @@ This repository packages a Pi coding agent (`@earendil-works/pi-coding-agent`) c
 
 ## Install
 
+### Run with Nix (anywhere)
+
+Run this configuration directly on Linux (`x86_64`, `aarch64`) or macOS (`aarch64`) with no prior `node` or `pi` install:
+
+```bash
+nix run github:arulagrawal/pi
+```
+
+Pass Pi flags after `--`:
+
+```bash
+nix run github:arulagrawal/pi -- --poteto
+nix run github:arulagrawal/pi -- --agent-dir /tmp/pi-sandbox
+```
+
+Or install it into your profile:
+
+```bash
+nix profile install github:arulagrawal/pi
+```
+
+The flake bundles `@earendil-works/pi-coding-agent`, Node 24, this repository's extensions and config templates, all 9 npm extensions, and fallback `git`, `ripgrep`, and `fd` binaries. On launch it hydrates `$PI_CODING_AGENT_DIR` (or `~/.pi/agent`, or `--agent-dir`): it wires `settings.json` to the Nix store package paths while keeping your existing settings, custom packages, `auth.json`, `cpa.json`, and `sessions/`, and copies `AGENTS.md`, `keybindings.json`, and `antigravity.json` without overwriting files you have edited. If your machine has GitHub access to `arulagrawal/pstack`, Pi clones its skills automatically; otherwise Pi skips it cleanly.
+
+### Local script install
+
 Run the installer from the repository root. It installs `@earendil-works/pi-coding-agent` into `~/.local` if `pi` is missing, merges [config/settings.json](config/settings.json) into `~/.pi/agent/settings.json`, installs the configured packages, and registers this repository as the first local Pi package.
 
 ```bash
