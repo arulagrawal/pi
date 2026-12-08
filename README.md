@@ -107,7 +107,7 @@ Provided by [extensions/minimal-statusline.ts](extensions/minimal-statusline.ts)
 | Modes and effort | `extensions/poteto-mode.ts` | `Shift+Tab` cycling, `/effort`, `/poteto`, and native Antigravity plan-mode routing |
 | Statusline and quota | `extensions/minimal-statusline.ts` | Minimal single-line footer, 5h/weekly quota timers, and `/usage` |
 | Minimal tool calls | `extensions/minimal-tool-calls.ts` | Unboxed single-line tool output with `Ctrl+O` expand |
-| DeepSeek thinking collapse | `extensions/deepseek-thinking.ts` | Replaces full thinking display with `Thinking...` for DeepSeek models only |
+| Thinking collapse | `extensions/thinking-collapse.ts` | Collapses thinking for all models behind a `∴ thinking` label. Click a run to expand it, `ctrl+t` toggles all |
 | Prompt and image pasting | `extensions/pasted-image-chips.ts` | `>` prompt prefix, `/model` hook, and `[pasted image N]` chips for Rex/local image paths |
 | Web search and PDFs | `npm:pi-web-access` | Keyless search plus `unpdf` extraction |
 | Subagents | `npm:pi-subagents` | Foreground and background child sessions |

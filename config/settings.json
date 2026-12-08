@@ -3,6 +3,7 @@
   "defaultProvider": "claude-bridge",
   "defaultModel": "claude-sonnet-5-5",
   "defaultThinkingLevel": "medium",
+  "hideThinkingBlock": true,
   "defaultProjectTrust": "always",
   "cacheWarming": "idle",
   "notices": {
