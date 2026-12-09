@@ -2,6 +2,9 @@
   "name": "arul-pi-runtime",
   "version": "1.0.0",
   "private": true,
+  "bundledGitPackages": [
+    "pi-cpa"
+  ],
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@leo-alvarenga/pi-todo-list": "0.8.1",

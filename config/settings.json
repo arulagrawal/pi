@@ -45,6 +45,7 @@
     "npm:pi-cached-compaction",
     "npm:pi-ask-question-lite",
     "npm:@leo-alvarenga/pi-todo-list",
-    "git:github.com/arulagrawal/pstack"
+    "git:github.com/arulagrawal/pstack",
+    "git:github.com/arulagrawal/pi-cpa"
   ]
 }

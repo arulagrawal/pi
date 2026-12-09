@@ -149,7 +149,7 @@ test("buildProviderGroups orders providers and sorts models cleanly within each 
 	});
 	assert.deepEqual(
 		groups.map((g) => g.displayName),
-		["Claude", "Antigravity", "Codex", "DeepSeek", "ZLM / GLM"],
+		["Claude", "Antigravity", "Codex", "cpa-deepseek", "cpa-zlm"],
 	);
 	assert.equal(groups[1]?.hasActiveModel, true);
 	assert.deepEqual(

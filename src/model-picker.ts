@@ -57,18 +57,6 @@ const KNOWN_PROVIDERS: readonly ProviderMeta[] = [
 		aliases: ["codex", "openai", "gpt", "openai-codex"],
 		order: 2,
 	},
-	{
-		providerId: "cpa-deepseek",
-		displayName: "DeepSeek",
-		aliases: ["deepseek", "cpa-deepseek"],
-		order: 3,
-	},
-	{
-		providerId: "cpa-zlm",
-		displayName: "ZLM / GLM",
-		aliases: ["glm", "zlm", "zhipu", "cpa-zlm"],
-		order: 4,
-	},
 ];
 
 const KNOWN_PROVIDER_MAP = new Map<string, ProviderMeta>(
@@ -97,16 +85,6 @@ const CODEX_FAMILY_RANK = new Map<string, number>([
 	["gpt-luna", 3],
 ]);
 
-const DEEPSEEK_FAMILY_RANK = new Map<string, number>([
-	["deepseek-pro", 0],
-	["deepseek-flash", 1],
-]);
-
-const ZLM_FAMILY_RANK = new Map<string, number>([
-	["glm", 0],
-	["glm-flash", 1],
-]);
-
 function getModelFamilyRank(providerId: string, familyKey: string): number {
 	const table =
 		providerId === "claude-bridge"
@@ -115,11 +93,7 @@ function getModelFamilyRank(providerId: string, familyKey: string): number {
 				? ANTIGRAVITY_FAMILY_RANK
 				: providerId === "openai-codex"
 					? CODEX_FAMILY_RANK
-					: providerId === "cpa-deepseek"
-						? DEEPSEEK_FAMILY_RANK
-						: providerId === "cpa-zlm"
-							? ZLM_FAMILY_RANK
-							: undefined;
+					: undefined;
 	return table?.get(familyKey) ?? 99;
 }
 

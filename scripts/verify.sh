@@ -26,24 +26,19 @@ echo "[3/4] Checking discovered models..."
 MODELS_OUT="$(GIT_TERMINAL_PROMPT=0 pi --list-models 2>&1)"
 echo "$MODELS_OUT" | head -n 45
 
-for expected in antigravity claude-bridge cpa-deepseek cpa-zlm; do
+for expected in antigravity claude-bridge; do
   if ! grep -q "^$expected " <<< "$MODELS_OUT"; then
     echo "Warning: provider '$expected' not present in pi --list-models output." >&2
   fi
 done
-
-if grep -qE "^cpa-(claude|codex) |^cpa-.*gemini-" <<< "$MODELS_OUT"; then
-  echo "FAIL: Subscription provider (Claude, Codex, or Gemini) leaked into CPA proxy!" >&2
-  exit 1
+if ! grep -q "^cpa-" <<< "$MODELS_OUT"; then
+  echo "Note: no cpa-* provider yet. Run /login in Pi and choose CPA to add a key." >&2
 fi
-echo "Confirmed: no Antigravity, Claude, or Codex models routed through CPA proxy providers."
 
 if [[ "$LIVE" -eq 1 ]]; then
   echo "[4/4] Running live tool-call smoke tests..."
   for spec in \
-    "claude-bridge/claude-haiku-5-5" \
-    "cpa-deepseek/deepseek-v4.1-flash" \
-    "cpa-zlm/glm-5.3"; do
+    "claude-bridge/claude-haiku-5-5"; do
     echo "  testing $spec..."
     out="$(GIT_TERMINAL_PROMPT=0 timeout 60 pi --no-session --model "$spec" --thinking low \
       -p "Use the read tool to read $REPO_DIR/package.json and reply with ONLY the exact value of the name field." 2>&1)"

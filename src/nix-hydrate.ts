@@ -99,9 +99,19 @@ export function extractBundledNpmNames(runtimeManifest: unknown): string[] {
 	if (!isRecord(runtimeManifest) || !isRecord(runtimeManifest.dependencies)) {
 		return [];
 	}
-	return Object.keys(runtimeManifest.dependencies).filter(
-		(name) => name !== PI_CODING_AGENT_PKG,
-	);
+	const gitPackages = Array.isArray(runtimeManifest.bundledGitPackages)
+		? runtimeManifest.bundledGitPackages.filter((name): name is string => typeof name === "string")
+		: [];
+	return [
+		...Object.keys(runtimeManifest.dependencies).filter((name) => name !== PI_CODING_AGENT_PKG),
+		...gitPackages,
+	];
+}
+
+/** Returns the repo name of a `git:github.com/<owner>/<repo>` spec, ignoring any `@ref` suffix. */
+export function extractGitPackageName(spec: string): string | undefined {
+	const match = /^git:github\.com\/[^/]+\/([^/@]+?)(?:\.git)?(?:@.*)?$/.exec(spec.trim());
+	return match?.[1];
 }
 
 export function extractNpmPackageName(spec: string): string | undefined {
@@ -138,7 +148,7 @@ export function isSupersededPackageEntry(
 	const source = getPackageSource(entry);
 	if (!source) return false;
 
-	const npmName = extractNpmPackageName(source);
+	const npmName = extractNpmPackageName(source) ?? extractGitPackageName(source);
 	if (npmName && bundledNpmNames.has(npmName)) {
 		return true;
 	}
@@ -180,7 +190,7 @@ export function mergeNixSettings(input: MergeNixSettingsInput): Record<string, u
 
 	for (const entry of templatePackages) {
 		const source = getPackageSource(entry);
-		const npmName = source ? extractNpmPackageName(source) : undefined;
+		const npmName = source ? (extractNpmPackageName(source) ?? extractGitPackageName(source)) : undefined;
 		if (npmName && bundledSet.has(npmName)) {
 			emittedBundled.add(npmName);
 			const storePath = join(storeNodeModulesDir, npmName);

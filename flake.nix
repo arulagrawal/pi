@@ -65,6 +65,12 @@
             }
             .${system};
 
+          piCpa = builtins.fetchGit {
+            url = "https://github.com/arulagrawal/pi-cpa.git";
+            ref = "main";
+            rev = "e3ae11955386488d4661c197bffbeaed2f0ff6e6";
+          };
+
           runtimePkg = pkgs.buildNpmPackage {
             pname = "arul-pi-runtime";
             version = "1.8.0";
@@ -88,6 +94,11 @@
               runHook preInstall
               mkdir -p "$out/lib"
               cp -r node_modules "$out/lib/node_modules"
+
+              # pi-cpa has no runtime dependencies, so its source is the package.
+              cp -r ${piCpa} "$out/lib/node_modules/pi-cpa"
+              chmod -R u+w "$out/lib/node_modules/pi-cpa"
+              rm -rf "$out/lib/node_modules/pi-cpa/.git"
 
               # Prune foreign-platform native prebuilds so autoPatchelfHook only inspects host binaries.
               piTuiNative="$out/lib/node_modules/@earendil-works/pi-tui/native"

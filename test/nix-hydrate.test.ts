@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
 	extractBundledNpmNames,
+	extractGitPackageName,
 	extractNpmPackageName,
 	hydrateAgentDir,
 	mergeNixSettings,
@@ -60,6 +61,36 @@ test("extractNpmPackageName handles scoped, unscoped, and versioned specs", () =
 	);
 	assert.equal(extractNpmPackageName("git:github.com/arulagrawal/pstack"), undefined);
 	assert.equal(extractNpmPackageName("/nix/store/abc-pi"), undefined);
+});
+
+test("extractGitPackageName reads the repo from github git specs", () => {
+	assert.equal(extractGitPackageName("git:github.com/arulagrawal/pi-cpa"), "pi-cpa");
+	assert.equal(extractGitPackageName("git:github.com/arulagrawal/pi-cpa@v1"), "pi-cpa");
+	assert.equal(extractGitPackageName("git:github.com/arulagrawal/pi-cpa.git"), "pi-cpa");
+	assert.equal(extractGitPackageName("npm:pi-cpa"), undefined);
+});
+
+test("bundled git packages replace the git spec and supersede a user's own install", () => {
+	const merged = mergeNixSettings({
+		existing: { packages: ["git:github.com/arulagrawal/pi-cpa", "git:github.com/arulagrawal/pstack"] },
+		template: { packages: ["git:github.com/arulagrawal/pi-cpa", "git:github.com/arulagrawal/pstack"] },
+		storePackageDir: "/nix/store/x-arul-pi-config",
+		storeNodeModulesDir: "/nix/store/x-runtime/lib/node_modules",
+		bundledNpmNames: ["pi-cpa"],
+		isArulPiConfigDir: () => false,
+	});
+	assert.deepEqual(merged.packages, [
+		"/nix/store/x-arul-pi-config",
+		"/nix/store/x-runtime/lib/node_modules/pi-cpa",
+		"git:github.com/arulagrawal/pstack",
+	]);
+});
+
+test("extractBundledNpmNames includes bundledGitPackages", () => {
+	assert.deepEqual(
+		extractBundledNpmNames({ dependencies: { a: "1", "@earendil-works/pi-coding-agent": "1" }, bundledGitPackages: ["pi-cpa"] }),
+		["a", "pi-cpa"],
+	);
 });
 
 test("extractBundledNpmNames excludes @earendil-works/pi-coding-agent", () => {

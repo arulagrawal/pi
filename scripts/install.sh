@@ -114,33 +114,6 @@ else
   echo "Skipped the agy auto-approve wrapper (--no-agy-bypass)."
 fi
 
-if [[ ! -e "$AGENT_DIR/cpa.json" ]]; then
-  if [[ -n "${CPA_BASE_URL:-}" && ( -n "${CPA_PRIMARY_API_KEY:-}" || -n "${CPA_API_KEY:-}" || -n "${CPA_OSS_API_KEY:-}" ) ]]; then
-    node - "$AGENT_DIR/cpa.json" << 'EOF'
-import { chmodSync, writeFileSync } from "node:fs";
-const [outPath] = process.argv.slice(2);
-const doc = {
-	baseUrl: process.env.CPA_BASE_URL,
-	keys: {
-		...(process.env.CPA_PRIMARY_API_KEY || process.env.CPA_API_KEY
-			? { primary: process.env.CPA_PRIMARY_API_KEY || process.env.CPA_API_KEY }
-			: {}),
-		...(process.env.CPA_OSS_API_KEY ? { oss: process.env.CPA_OSS_API_KEY } : {}),
-	},
-	allowAntigravityProxy: false,
-	allowClaudeProxy: false,
-	allowCodexProxy: false,
-	pollTimeoutMs: 10000,
-};
-writeFileSync(outPath, `${JSON.stringify(doc, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-chmodSync(outPath, 0o600);
-console.log(`Wrote ${outPath} (mode 0600)`);
-EOF
-  else
-    echo "No $AGENT_DIR/cpa.json found. Copy $REPO_DIR/config/cpa.example.json to $AGENT_DIR/cpa.json or export CPA_BASE_URL, CPA_PRIMARY_API_KEY, and CPA_OSS_API_KEY."
-  fi
-fi
-
 echo "Installing npm packages from config/settings.json..."
 for pkg in \
   npm:pi-antigravity-thin-client \
@@ -155,6 +128,10 @@ for pkg in \
   PI_CODING_AGENT_DIR="$AGENT_DIR" pi install "$pkg" >/dev/null
   echo "  ready: $pkg"
 done
+
+echo "Installing git:github.com/arulagrawal/pi-cpa..."
+PI_CODING_AGENT_DIR="$AGENT_DIR" pi install git:github.com/arulagrawal/pi-cpa >/dev/null
+echo "  ready: git:github.com/arulagrawal/pi-cpa (run /login and choose CPA to add keys)"
 
 echo "Checking optional git skill package (github.com/arulagrawal/pstack)..."
 if GIT_TERMINAL_PROMPT=0 PI_CODING_AGENT_DIR="$AGENT_DIR" pi install git:github.com/arulagrawal/pstack >/dev/null 2>&1; then
