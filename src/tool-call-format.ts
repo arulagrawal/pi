@@ -69,6 +69,26 @@ export function canonicalToolName(toolName: string): string {
 		.replace(/^agy_/, "");
 }
 
+export function formatToolRunSummary(toolName: string, summaries: readonly ToolCallSummary[]): ToolCallSummary {
+	const name = canonicalToolName(toolName);
+	const details = [...new Set(summaries.map(({ detail }) => detail).filter(Boolean))];
+	const fileTool = name === "read" || name === "edit" || name === "write";
+	const shortPaths = details.map((detail) => detail.split("/").slice(-2).join("/"));
+	const labels = fileTool && new Set(shortPaths).size === details.length ? shortPaths : details;
+	const preview = labels.slice(0, 3).map((label) => truncateInline(label, 30));
+	if (labels.length > preview.length) preview.push(`+${labels.length - preview.length} more`);
+	const uniqueFiles = new Set(details.map((detail) => name === "read" ? detail.replace(/:\d+(?:-\d+|\+)$/, "") : detail));
+	const unit = fileTool && uniqueFiles.size === summaries.length
+		? "files"
+		: name === "bash" || name === "powershell"
+			? "commands"
+			: "times";
+	return {
+		verb: `${summaries[0]?.verb ?? "Tool"} ${summaries.length} ${unit}`,
+		detail: preview.join(", "),
+	};
+}
+
 export function formatToolCallSummary(
 	toolName: string,
 	rawArgs: unknown,

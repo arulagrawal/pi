@@ -43,6 +43,66 @@ export function relabelQueuedMessages(source) {
 	return next;
 }
 
+export function createToolTranscript(Container, ToolExecutionComponent, AssistantMessageComponent) {
+	const runEntry = Symbol.for("arul-pi.collapsed-tool-run");
+	const display = new Container();
+	const rows = new WeakMap();
+
+	return new class extends Container {
+		render(width) {
+			const projected = [];
+			let run = [];
+			const flush = () => {
+				if (run.length === 0) return;
+				if (run.length === 1) projected.push(run[0].tool);
+				if (run.length > 1) {
+					const first = run[0].tool;
+					let row = rows.get(first);
+					if (!row) {
+						row = {
+							render: (width) => ["", row.run[0].entry.renderRun(row.run.map(({ entry }) => entry.summary), width)],
+							handleMouse(event) {
+								if (event.y !== 1 || event.type !== "click" || event.button !== "left") return;
+								for (const { tool } of row.run) tool.setExpanded(true);
+								return { handled: true };
+							},
+						};
+						rows.set(first, row);
+					}
+					row.run = run;
+					projected.push(row);
+				}
+				run = [];
+			};
+
+			for (const child of this.children) {
+				if (child instanceof AssistantMessageComponent && child.render(width).length === 0) continue;
+				const entry = child instanceof ToolExecutionComponent && child.result && !child.isPartial &&
+					!child.expanded && !child.result.isError && child.imageComponents.length === 0 &&
+					child.callRendererComponent?.[runEntry];
+				if (!entry || (run.length && run[0].tool.toolName !== child.toolName)) flush();
+				if (entry) run.push({ tool: child, entry });
+				else projected.push(child);
+			}
+			flush();
+			display.children = projected;
+			return display.render(width);
+		}
+
+		handleMouse(event) {
+			return display.handleMouse(event);
+		}
+	}();
+}
+
+const CHAT_CONTAINER = "this.chatContainer=new Container,";
+const TOOL_TRANSCRIPT = `this.chatContainer=(${createToolTranscript})(Container,ToolExecutionComponent,AssistantMessageComponent),`;
+
+function groupToolCalls(source) {
+	if (source.split(CHAT_CONTAINER).length !== 2) throw new Error("Expected exactly one chat container");
+	return source.replace(CHAT_CONTAINER, () => TOOL_TRANSCRIPT);
+}
+
 const PATCHES = [
 	{
 		name: "extension issues summary",
@@ -55,6 +115,12 @@ const PATCHES = [
 		detect: QUEUED_LABELS[0][0],
 		already: QUEUED_LABELS[0][1],
 		apply: relabelQueuedMessages,
+	},
+	{
+		name: "collapsed tool runs",
+		detect: CHAT_CONTAINER,
+		already: TOOL_TRANSCRIPT,
+		apply: groupToolCalls,
 	},
 ];
 

@@ -1,6 +1,8 @@
 import type { ExtensionAPI, ToolRenderers } from "@earendil-works/pi-coding-agent";
-import { Text, type Component } from "@earendil-works/pi-tui";
-import { formatToolCallSummary } from "../src/tool-call-format.ts";
+import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
+import { formatToolCallSummary, formatToolRunSummary, type ToolCallSummary } from "../src/tool-call-format.ts";
+
+const COLLAPSED_TOOL_RUN = Symbol.for("arul-pi.collapsed-tool-run");
 
 const EMPTY_COMPONENT: Component = {
 	invalidate() {},
@@ -35,9 +37,21 @@ export default function minimalToolCallsExtension(pi: ExtensionAPI): void {
 
 				const verb = theme.bold(theme.fg("text", summary.verb));
 				const detail = summary.detail ? ` ${theme.fg("muted", `(${summary.detail})`)}` : "";
-				const expandHint = !running && !context.expanded ? ` ${theme.fg("dim", "(ctrl+o to expand)")}` : "";
+				const expandKey = context.keyText?.("app.tools.expand") ?? "ctrl+o";
+				const hint = theme.fg("dim", `(${expandKey} to expand)`);
+				const expandHint = !running && !context.expanded ? ` ${hint}` : "";
 
-				return new Text(`${dot} ${verb}${detail}${expandHint}`, 0, 0);
+				return Object.assign(new Text(`${dot} ${verb}${detail}${expandHint}`, 0, 0), {
+					[COLLAPSED_TOOL_RUN]: {
+						summary,
+						renderRun(summaries: readonly ToolCallSummary[], width: number) {
+							const group = formatToolRunSummary(toolName, summaries);
+							const label = theme.bold(theme.fg("text", group.verb));
+							const details = group.detail ? ` ${theme.fg("muted", `(${group.detail})`)}` : "";
+							return truncateToWidth(`${theme.fg("success", "●")} ${label}${details} ${hint}`, width);
+						},
+					},
+				});
 			},
 			renderResult(result, options, theme, context) {
 				if (!options.expanded) {
