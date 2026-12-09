@@ -95,6 +95,10 @@ writeFileSync(targetPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
 console.log(`Updated ${targetPath}`);
 EOF
 
+mkdir -p "$AGENT_DIR/agents"
+for profile in "$REPO_DIR"/config/agents/agy-*.md; do
+  copy_if_missing_or_force "$profile" "$AGENT_DIR/agents/${profile##*/}"
+done
 copy_if_missing_or_force "$REPO_DIR/config/AGENTS.md" "$AGENT_DIR/AGENTS.md"
 copy_if_missing_or_force "$REPO_DIR/config/keybindings.json" "$AGENT_DIR/keybindings.json"
 copy_if_missing_or_force "$REPO_DIR/config/antigravity.json" "$AGENT_DIR/antigravity.json"
