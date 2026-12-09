@@ -96,7 +96,8 @@ console.log(`Updated ${targetPath}`);
 EOF
 
 mkdir -p "$AGENT_DIR/agents"
-for profile in "$REPO_DIR"/config/agents/agy-*.md; do
+for profile in "$REPO_DIR"/config/agents/*.md; do
+  [[ -f "$profile" ]] || continue
   copy_if_missing_or_force "$profile" "$AGENT_DIR/agents/${profile##*/}"
 done
 copy_if_missing_or_force "$REPO_DIR/config/AGENTS.md" "$AGENT_DIR/AGENTS.md"
@@ -114,30 +115,19 @@ else
   echo "Skipped the agy auto-approve wrapper (--no-agy-bypass)."
 fi
 
-echo "Installing npm packages from config/settings.json..."
-for pkg in \
-  npm:pi-antigravity-thin-client \
-  npm:pi-claude-bridge \
-  npm:codex-plugin-pi \
-  npm:pi-web-access \
-  npm:pi-subagents \
-  npm:@narumitw/pi-plan-mode \
-  npm:pi-cached-compaction \
-  npm:pi-ask-question-lite \
-  npm:@leo-alvarenga/pi-todo-list; do
-  PI_CODING_AGENT_DIR="$AGENT_DIR" pi install "$pkg" >/dev/null
+echo "Installing packages from config/settings.json..."
+packages=$(node -e 'for (const entry of require(process.argv[1]).packages) console.log(typeof entry === "string" ? entry : entry.source)' "$REPO_DIR/config/settings.json")
+while IFS= read -r pkg; do
+  [[ -n "$pkg" ]] || continue
+  if [[ "$pkg" == git:github.com/arulagrawal/pstack ]]; then
+    if ! GIT_TERMINAL_PROMPT=0 PI_CODING_AGENT_DIR="$AGENT_DIR" pi install "$pkg" >/dev/null 2>&1; then
+      echo "  deferred: $pkg (Pi will retry on startup or /reload)"
+      continue
+    fi
+  else
+    PI_CODING_AGENT_DIR="$AGENT_DIR" pi install "$pkg" >/dev/null
+  fi
   echo "  ready: $pkg"
-done
-
-echo "Installing git:github.com/arulagrawal/pi-cpa..."
-PI_CODING_AGENT_DIR="$AGENT_DIR" pi install git:github.com/arulagrawal/pi-cpa >/dev/null
-echo "  ready: git:github.com/arulagrawal/pi-cpa (run /login and choose CPA to add keys)"
-
-echo "Checking optional git skill package (github.com/arulagrawal/pstack)..."
-if GIT_TERMINAL_PROMPT=0 PI_CODING_AGENT_DIR="$AGENT_DIR" pi install git:github.com/arulagrawal/pstack >/dev/null 2>&1; then
-  echo "  ready: git:github.com/arulagrawal/pstack"
-else
-  echo "  deferred: git:github.com/arulagrawal/pstack (not yet reachable; Pi will retry automatically on startup or /reload once published)"
-fi
+done <<< "$packages"
 
 echo "Done. Run 'bash $REPO_DIR/scripts/verify.sh' to verify."

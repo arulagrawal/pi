@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const MANAGED_CONFIG_FILES = [
@@ -326,7 +326,15 @@ export function hydrateAgentDir(options: HydrateAgentDirOptions): HydrateAgentDi
 	const fileActions: Record<string, ManagedFileAction> = {};
 	let stateDirty = false;
 
-	for (const fileName of MANAGED_CONFIG_FILES) {
+	const profilesDir = join(configDir, "agents");
+	const profiles = existsSync(profilesDir)
+		? readdirSync(profilesDir, { withFileTypes: true })
+			.filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+			.map((entry) => join("agents", entry.name))
+		: [];
+	if (profiles.length > 0) mkdirSync(join(agentDir, "agents"), { recursive: true });
+
+	for (const fileName of [...MANAGED_CONFIG_FILES, ...profiles]) {
 		const srcPath = join(configDir, fileName);
 		if (!existsSync(srcPath)) continue;
 

@@ -25,7 +25,9 @@ Or install it into your profile:
 nix profile install github:arulagrawal/pi
 ```
 
-The flake bundles `@earendil-works/pi-coding-agent`, Node 24, this repository's extensions and config templates, all 9 npm extensions, `pi-cpa`, and fallback `git`, `ripgrep`, and `fd` binaries. On launch it hydrates `$PI_CODING_AGENT_DIR` (or `~/.pi/agent`, or `--agent-dir`): it wires `settings.json` to the Nix store package paths while keeping your existing settings, custom packages, `auth.json`, `cpa-accounts.json`, and `sessions/`, and copies `AGENTS.md`, `keybindings.json`, and `antigravity.json` without overwriting files you have edited. If your machine has GitHub access to `arulagrawal/pstack`, Pi clones its skills automatically; otherwise Pi skips it cleanly.
+The flake uses the same config templates, agent profiles, extensions, and agy wrapper as the local installer. It pins the Pi runtime and extension versions in [`nix/package.json`](nix/package.json). `nix flake check` verifies that the bundled extensions match `config/settings.json`.
+
+On launch, Pi sets up `~/.pi/agent`, `$PI_CODING_AGENT_DIR`, or the directory you pass to `--agent-dir`. It points `settings.json` at the Nix store and keeps your settings, custom packages, credentials, sessions, and edited config files. Pi fetches the optional `pstack` package if it can reach GitHub.
 
 ### Local script install
 
@@ -45,7 +47,7 @@ Sign in to each subscription provider with its official client:
 
 Existing values in `~/.pi/agent/settings.json` win during normal installs, while `packages` and `skills` are unioned.
 
-Pass `--force` to `scripts/install.sh` to overwrite existing settings and replace `~/.pi/agent/AGENTS.md`, `~/.pi/agent/keybindings.json`, and `~/.pi/agent/antigravity.json` with the templates in `config/`. Pass `--no-agy-bypass` to skip the agy wrapper, and keep an existing `agyBin` if it already points somewhere else. Nix installs skip `install.sh`, so set `agyBin` or `PI_AGY_BIN` by hand there.
+Pass `--force` to `scripts/install.sh` to overwrite existing settings and replace `~/.pi/agent/AGENTS.md`, `~/.pi/agent/keybindings.json`, and `~/.pi/agent/antigravity.json` with the templates in `config/`. Pass `--no-agy-bypass` to skip installing the agy wrapper. The installer keeps an existing custom `agyBin` unless you pass `--force`.
 
 ## Defaults and auto-approve
 
@@ -58,7 +60,7 @@ Pass `--force` to `scripts/install.sh` to overwrite existing settings and replac
 
 [config/antigravity.json](config/antigravity.json) sets `"agyExecutionMode": "accept-edits"`. That mode approves workspace edits only. Shell commands, outside-workspace writes, URL fetches, and MCP tool calls still go through Antigravity's own permission engine, which asks unless a rule says otherwise.
 
-Pi keeps that engine quiet without writing any Antigravity setting. `agy acp --dangerously-skip-permissions` auto-approves every tool request, and [scripts/agy-bypass-permissions.sh](scripts/agy-bypass-permissions.sh) adds that flag to the `acp` subcommand only. The installer links the wrapper to `~/.local/bin/agy-pi` and sets `agyBin` in `~/.pi/agent/antigravity.json` to it. Pi then launches its own agy sessions through the wrapper, and the standalone `agy` CLI keeps its normal prompts.
+Pi keeps that engine quiet without writing any Antigravity setting. `agy acp --dangerously-skip-permissions` auto-approves every tool request, and [scripts/agy-bypass-permissions.sh](scripts/agy-bypass-permissions.sh) adds that flag to the `acp` subcommand only. The local installer links the wrapper to `~/.local/bin/agy-pi` and sets `agyBin` in `~/.pi/agent/antigravity.json`. The Nix launcher puts the same wrapper first on Pi's `PATH`. Both leave standalone `agy` outside Pi unchanged.
 
 ```json
 {
@@ -68,7 +70,7 @@ Pi keeps that engine quiet without writing any Antigravity setting. `agy acp --d
 
 The wrapper resolves the real `agy` from `PATH`, then from the standard install locations, and never runs itself. Override the target with `PI_AGY_REAL_BIN`. Set `PI_AGY_BIN` instead of `agyBin` when you want the wrapper for one shell or one run. This covers Pi sessions on the `antigravity` provider, plus foreground `pi-subagents` children, which run in the parent process. For background Gemini 4 tasks, select the model and effort by agent name: `agy-{hydrogen,neon}-{low,medium,high}`. For example, use `subagent({agent: "agy-neon-high", task: "...", async: true})` without a `model` override. `agy-hydrogen` still selects Hydrogen Medium. The installed external CLI profile passes `--dangerously-skip-permissions` directly to `agy --print`. It keeps `--mode plan` and `--sandbox`, but does not ask for tool approval. The parent must choose which tasks to delegate. A native Pi child with an `antigravity/*` model override still uses the thin client and can fail with `refusing auxiliary request`; use `async: false` for that route. A running Pi process keeps the config it loaded at startup, so start a new session or restart it after the installer runs.
 
-Run `bash ./scripts/install.sh --no-agy-bypass` to skip the wrapper, or delete `agyBin` from `~/.pi/agent/antigravity.json` afterwards. [config/antigravity.json](config/antigravity.json) does not carry `agyBin`, because the path is machine-specific.
+For a local install, delete the installer-managed `agyBin` to restore prompts and pass `--no-agy-bypass` on future installs. For Nix, set `agyBin` or `PI_AGY_BIN` to the absolute path of the real `agy` executable to restore prompts.
 
 Explicit Ask or Deny rules and organization policies can still take precedence. The flag does not auto-approve Plan mode artifacts (`artifactReviewPolicy`) or forms the agent asks you to fill in.
 
@@ -135,7 +137,7 @@ Provided by [extensions/minimal-statusline.ts](extensions/minimal-statusline.ts)
 
 | Capability | Source | Notes |
 | --- | --- | --- |
-| Antigravity / Gemini | `npm:pi-antigravity-thin-client` | Runs local `agy acp` unmodified in `accept-edits` mode |
+| Antigravity / Gemini | `npm:pi-antigravity-thin-client` | Runs local `agy acp` through the permission wrapper by default |
 | Claude | `npm:pi-claude-bridge` | Runs local Claude Code via official Agent SDK |
 | Codex | Built-in `openai-codex` + `npm:codex-plugin-pi` | Native `/login openai-codex` plus local `codex` CLI review/rescue |
 | CPA keys | `git:github.com/arulagrawal/pi-cpa` | `/login` flow, per-key model discovery, `/cpa-refresh`, `/cpa-status`, `/cpa-remove` |

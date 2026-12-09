@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
 	extractBundledNpmNames,
 	extractGitPackageName,
@@ -20,6 +22,45 @@ const BUNDLED = [
 	"@narumitw/pi-plan-mode",
 	"pi-web-access",
 ];
+
+const repo = fileURLToPath(new URL("../", import.meta.url));
+const packagedConfig = process.env.PI_TEST_NIX_CONFIG ?? repo;
+
+test("Nix bundles every configured extension except the optional pstack checkout", () => {
+	const settings = JSON.parse(readFileSync(join(repo, "config/settings.json"), "utf8"));
+	const manifest: unknown = JSON.parse(readFileSync(join(packagedConfig, "nix/package.json"), "utf8"));
+	const configured = settings.packages.filter((entry: string) => entry !== "git:github.com/arulagrawal/pstack");
+	const names = configured.map((entry: string) => extractNpmPackageName(entry) ?? extractGitPackageName(entry));
+	assert.deepEqual(extractBundledNpmNames(manifest).sort(), names.sort());
+});
+
+test("Nix hydration installs all repo agent profiles and preserves overrides", (t) => {
+	const agentDir = mkdtempSync(join(tmpdir(), "pi-nix-profiles-"));
+	t.after(() => rmSync(agentDir, { recursive: true, force: true }));
+	const run = () => spawnSync(process.execPath, [
+		join(packagedConfig, "scripts/nix-hydrate.ts"),
+		"--store-package-dir", packagedConfig,
+		"--store-node-modules-dir", join(repo, "node_modules"),
+		"--runtime-manifest", join(packagedConfig, "nix/package.json"),
+		"--", "--agent-dir", agentDir,
+	], { encoding: "utf8" });
+
+	const first = run();
+	assert.equal(first.status, 0, first.stderr);
+	const templates = join(repo, "config/agents");
+	const installed = join(agentDir, "agents");
+	const profiles = readdirSync(templates).filter((file) => file.endsWith(".md"));
+	assert.deepEqual(readdirSync(installed), profiles);
+	for (const profile of profiles) {
+		assert.equal(readFileSync(join(installed, profile), "utf8"), readFileSync(join(templates, profile), "utf8"));
+	}
+
+	const overridden = join(installed, "agy-hydrogen.md");
+	writeFileSync(overridden, "# My profile\n");
+	const second = run();
+	assert.equal(second.status, 0, second.stderr);
+	assert.equal(readFileSync(overridden, "utf8"), "# My profile\n");
+});
 
 test("resolveTargetAgentDir honors --agent-dir over env and default", () => {
 	const home = "/home/tester";

@@ -133,14 +133,18 @@
             dontUnpack = true;
             dontBuild = true;
 
+            nativeBuildInputs = [ pkgs.bash ];
+
             installPhase = ''
               runHook preInstall
-              mkdir -p "$out/bin"
+              mkdir -p "$out/bin" "$out/libexec/pi"
+              install -m755 ${./scripts/agy-bypass-permissions.sh} "$out/libexec/pi/agy"
+              patchShebangs --host "$out/libexec/pi/agy"
               cat > "$out/bin/pi" <<'EOF'
               #!${pkgs.runtimeShell}
               set -euo pipefail
 
-              export PATH="@out@/bin''${PATH:+:$PATH}:@fallbackPath@"
+              export PATH="@out@/libexec/pi:@out@/bin''${PATH:+:$PATH}:@fallbackPath@"
 
               "@node@" "@configPkg@/scripts/nix-hydrate.ts" \
                 --store-package-dir "@configPkg@" \
@@ -152,7 +156,7 @@
               EOF
               substituteInPlace "$out/bin/pi" \
                 --replace-fail "@out@" "$out" \
-                --replace-fail "@fallbackPath@" "${lib.makeBinPath [ nodejs pkgs.git pkgs.ripgrep pkgs.fd ]}" \
+                --replace-fail "@fallbackPath@" "${lib.makeBinPath [ nodejs pkgs.git pkgs.ripgrep pkgs.fd pkgs.coreutils ]}" \
                 --replace-fail "@node@" "${nodejs}/bin/node" \
                 --replace-fail "@configPkg@" "${configPkg}" \
                 --replace-fail "@runtimePkg@" "${runtimePkg}"
@@ -213,6 +217,8 @@
             cd work
             HOME="$TMPDIR" \
             PI_CODING_AGENT_PACKAGE="${runtimePkg}/lib/node_modules/@earendil-works/pi-coding-agent" \
+            PI_TEST_NIX_CONFIG="${self.packages.${system}.config}" \
+            PI_TEST_NIX_AGY="${self.packages.${system}.pi}/libexec/pi/agy" \
             "${nodejs}/bin/node" --test test/*.test.ts
             touch "$out"
           '';
