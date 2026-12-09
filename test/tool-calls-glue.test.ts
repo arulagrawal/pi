@@ -126,6 +126,18 @@ test("collapsed error results show only the first line, truncated to 120 charact
 	assert.ok(!lines.join("\n").includes("second line"), "later lines must be dropped when collapsed");
 });
 
+test("agy_run keeps its live progress renderer when collapsed", () => {
+	const { build, theme } = setup({
+		renderShell: "self",
+		renderResult: () => ({ render: () => ["Agy step completed"] }),
+	});
+	const result = build("agy_run").renderResult(
+		{ content: [{ type: "text", text: "Agy step completed" }] },
+		{ expanded: false }, theme, renderContext({ isPartial: true }),
+	);
+	assert.deepEqual(linesOf(result), ["Agy step completed"]);
+});
+
 test("collapsed successful results render nothing", () => {
 	const { build, theme } = setup();
 	const renderers = build("bash");

@@ -22,6 +22,7 @@ function extractPlainText(content: readonly { type: string; text?: string }[]): 
 export default function minimalToolCallsExtension(pi: ExtensionAPI): void {
 	pi.registerToolRenderer((toolName, next): ToolRenderers => {
 		const fallback = next();
+		if (toolName === "agy_run" && fallback) return fallback;
 
 		return {
 			renderShell: "self",
