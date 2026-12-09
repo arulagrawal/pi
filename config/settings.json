@@ -37,6 +37,7 @@
   ],
   "packages": [
     "npm:pi-antigravity-thin-client",
+    "npm:pi-agy-subagent@0.3.0",
     "npm:pi-claude-bridge",
     "npm:codex-plugin-pi",
     "npm:pi-web-access",

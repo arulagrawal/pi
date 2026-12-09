@@ -95,11 +95,35 @@ writeFileSync(targetPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
 console.log(`Updated ${targetPath}`);
 EOF
 
-mkdir -p "$AGENT_DIR/agents"
+mkdir -p "$AGENT_DIR/agents" "$BIN_DIR"
+ln -sfn "$REPO_DIR/scripts/agy-review.mjs" "$BIN_DIR/pi-agy-review"
+if ! command -v pi-agy-review >/dev/null 2>&1; then
+  echo "Add $BIN_DIR to PATH before starting Pi so agy review profiles can find pi-agy-review."
+fi
+
 for profile in "$REPO_DIR"/config/agents/*.md; do
   [[ -f "$profile" ]] || continue
   copy_if_missing_or_force "$profile" "$AGENT_DIR/agents/${profile##*/}"
 done
+
+node - "$REPO_DIR/config/agents" "$AGENT_DIR/agents" <<'EOF'
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const [templates, installed] = process.argv.slice(2);
+for (const name of readdirSync(templates).filter((file) => /^agy-.*\.md$/.test(file))) {
+  const template = readFileSync(join(templates, name), "utf8");
+  const runner = template.match(/^  command: pi-agy-review\n  args: \["(gemini-4-(?:hydrogen|neon)-(?:low|medium|high))"\]$/m);
+  if (!runner) continue;
+  const oldRunner = `  command: sh\n  args: ["-c", 'exec agy --dangerously-skip-permissions --sandbox --mode plan --model ${runner[1]} --print "$(cat)"']`;
+  const path = join(installed, name);
+  const current = readFileSync(path, "utf8");
+  const end = current.indexOf("\n---\n");
+  if (!current.startsWith("---\n") || end < 0 || !current.slice(0, end).includes(oldRunner)) continue;
+  writeFileSync(path, current.slice(0, end).replace(oldRunner, runner[0]) + current.slice(end));
+  console.log(`Updated agy runner in ${path}`);
+}
+EOF
 copy_if_missing_or_force "$REPO_DIR/config/AGENTS.md" "$AGENT_DIR/AGENTS.md"
 copy_if_missing_or_force "$REPO_DIR/config/keybindings.json" "$AGENT_DIR/keybindings.json"
 copy_if_missing_or_force "$REPO_DIR/config/antigravity.json" "$AGENT_DIR/antigravity.json"

@@ -68,11 +68,21 @@ Pi keeps that engine quiet without writing any Antigravity setting. `agy acp --d
 }
 ```
 
-The wrapper resolves the real `agy` from `PATH`, then from the standard install locations, and never runs itself. Override the target with `PI_AGY_REAL_BIN`. Set `PI_AGY_BIN` instead of `agyBin` when you want the wrapper for one shell or one run. This covers Pi sessions on the `antigravity` provider, plus foreground `pi-subagents` children, which run in the parent process. For background Gemini 4 tasks, select the model and effort by agent name: `agy-{hydrogen,neon}-{low,medium,high}`. For example, use `subagent({agent: "agy-neon-high", task: "...", async: true})` without a `model` override. `agy-hydrogen` still selects Hydrogen Medium. The installed external CLI profile passes `--dangerously-skip-permissions` directly to `agy --print`. It keeps `--mode plan` and `--sandbox`, but does not ask for tool approval. The parent must choose which tasks to delegate. A native Pi child with an `antigravity/*` model override still uses the thin client and can fail with `refusing auxiliary request`; use `async: false` for that route. A running Pi process keeps the config it loaded at startup, so start a new session or restart it after the installer runs.
+The wrapper resolves the real `agy` from `PATH`, then from the standard install locations. Override the wrapper target with `PI_AGY_REAL_BIN`, or set `PI_AGY_BIN` to override `agyBin` for one run. Restart Pi after changing this configuration.
+
+### Delegate to agy
+
+Use `subagent({ agent: "agy-neon-high", task: "...", async: true })` for background reviews. Choose `agy-{hydrogen,neon}-{low,medium,high}` by agent name, without a model override. `agy-hydrogen` selects Hydrogen Medium. For the local install, keep `~/.local/bin` on `PATH` so Pi can find `pi-agy-review`.
+
+The review runner uses `agy --print` with `--mode plan`, `--sandbox`, and `--dangerously-skip-permissions`. Assign it read-only tasks. The agy sandbox restricts terminal commands, but is not a filesystem read-only mount. A native Pi child with an `antigravity/*` model override still uses the thin client. Use `async: false` if you need that route.
+
+The review runner logs the conversation ID and agy progress in the subagent's stderr artifact. An agy-reported print timeout triggers one continuation of the same conversation after the original process exits. Each attempt defaults to 10 minutes. Set `PI_AGY_REVIEW_TIMEOUT_SECONDS` to shorten it. An approval error, missing result, or unresponsive process does not trigger a retry. To continue a review manually with the same restrictions, run `pi-agy-review <model> --conversation <id>` with the follow-up prompt on stdin.
+
+Both installs include upstream [`pi-agy-subagent`](https://github.com/AChiabodo/pi-agy-subagent). Use `agy_run` for foreground delegation with live progress, conversation chaining, structured output, workspace diffs, and per-directory locking. Use `agy_doctor`, `agy_models`, `agy_agents`, and `agy_history` for diagnostics and discovery. Upstream's `agy_run` can edit files and keeps its project-config opt-in for skipping approvals. It does not use the background review runner's sandbox or timeout recovery.
 
 For a local install, delete the installer-managed `agyBin` to restore prompts and pass `--no-agy-bypass` on future installs. For Nix, set `agyBin` or `PI_AGY_BIN` to the absolute path of the real `agy` executable to restore prompts.
 
-Explicit Ask or Deny rules and organization policies can still take precedence. The flag does not auto-approve Plan mode artifacts (`artifactReviewPolicy`) or forms the agent asks you to fill in.
+Explicit Ask or Deny rules and organization policies can still take precedence. The permission flag does not auto-approve Plan mode artifacts (`artifactReviewPolicy`) or forms the agent asks you to fill in.
 
 #### Outside Pi, or without the wrapper
 

@@ -77,7 +77,7 @@
             src = ./nix;
             inherit nodejs;
 
-            npmDepsHash = "sha256-+23H9HTamostauEqXU8/6Y1+YYyQyVd7Nb96mB5nUA0=";
+            npmDepsHash = "sha256-cna+uX2BnwV8DBEqvfb1Ndk0cZnjOoJ6RcbwVCoh5sA=";
             dontNpmBuild = true;
             dontStrip = true;
             npmFlags = [ "--ignore-scripts" ];
@@ -140,6 +140,11 @@
               mkdir -p "$out/bin" "$out/libexec/pi"
               install -m755 ${./scripts/agy-bypass-permissions.sh} "$out/libexec/pi/agy"
               patchShebangs --host "$out/libexec/pi/agy"
+              cat > "$out/bin/pi-agy-review" <<'EOF'
+              #!${pkgs.runtimeShell}
+              exec ${lib.getExe nodejs} ${./scripts/agy-review.mjs} "$@"
+              EOF
+              chmod +x "$out/bin/pi-agy-review"
               cat > "$out/bin/pi" <<'EOF'
               #!${pkgs.runtimeShell}
               set -euo pipefail
@@ -219,6 +224,7 @@
             PI_CODING_AGENT_PACKAGE="${runtimePkg}/lib/node_modules/@earendil-works/pi-coding-agent" \
             PI_TEST_NIX_CONFIG="${self.packages.${system}.config}" \
             PI_TEST_NIX_AGY="${self.packages.${system}.pi}/libexec/pi/agy" \
+            PI_TEST_NIX_AGY_REVIEW="${self.packages.${system}.pi}/bin/pi-agy-review" \
             "${nodejs}/bin/node" --test test/*.test.ts
             touch "$out"
           '';
