@@ -3,22 +3,35 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Custom Pi coding agent configuration: ban-safe CLIProxyAPI provider with dynamic model polling, Antigravity thin client, poteto and plan modes, custom statusline, and vetted community extensions.",
+  "license": "MIT",
+  "description": "Personal Pi coding agent configuration: extensions, agent profiles, defaults, and a Nix flake that bundles a pinned Pi runtime.",
   "keywords": [
     "pi-package"
   ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "pi": {
     "extensions": [
-      "./extensions/poteto-mode.ts",
-      "./extensions/session-defaults.ts",
-      "./extensions/pasted-image-chips.ts",
-      "./extensions/minimal-statusline.ts",
-      "./extensions/minimal-tool-calls.ts",
-      "./extensions/message-delivery.ts",
-      "./extensions/model-picker.ts",
-      "./extensions/todo-click.ts",
-      "./extensions/thinking-collapse.ts"
+      "./extensions/*/index.ts"
     ]
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "node --test \"extensions/**/*.test.ts\" \"lib/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@leo-alvarenga/pi-todo-list": "0.8.1",
+    "@narumitw/pi-plan-mode": "0.65.0",
+    "codex-plugin-pi": "0.2.1",
+    "pi-agy-subagent": "0.3.0",
+    "pi-antigravity-thin-client": "0.6.0",
+    "pi-ask-question-lite": "0.2.1",
+    "pi-cached-compaction": "0.2.0",
+    "pi-claude-bridge": "0.13.3",
+    "pi-subagents": "0.90.0",
+    "pi-web-access": "0.48.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-agent-core": "*",
@@ -27,12 +40,9 @@
     "@earendil-works/pi-tui": "*",
     "typebox": "*"
   },
-  "scripts": {
-    "test": "node --test test/*.test.ts",
-    "install:agent": "bash ./scripts/install.sh",
-    "verify": "bash ./scripts/verify.sh"
-  },
   "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.9.0",
+    "@types/node": "^26.6.11",
     "typescript": "^7.0.2"
   }
 }
