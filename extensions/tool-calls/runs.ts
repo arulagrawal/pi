@@ -1,3 +1,5 @@
+import { canonicalToolName, isPassThroughTool } from "./format.ts";
+
 /**
  * Folds runs of consecutive tool calls into groups the transcript can draw as one
  * row. A tool row's renderer only sees its own call, so the group has to be
@@ -18,6 +20,8 @@ export interface SessionEntryLike {
 export interface ToolRunMember {
 	readonly toolCallId: string;
 	readonly args: unknown;
+	/** True until the call has a result, so a run can show that it is still working. */
+	readonly pending: boolean;
 }
 
 export interface ToolRun {
@@ -26,10 +30,11 @@ export interface ToolRun {
 }
 
 /**
- * How one call ended, as far as folding is concerned. Only `finished` calls can
- * share a row; the other three keep their own.
+ * How one call stands, as far as folding is concerned. A `pending` call joins its
+ * run and a `finished` one stays in it. A `failed` call or one that returned an
+ * image keeps a row of its own.
  */
-type CallStatus = "pending" | "finished" | "failed" | "image";
+export type CallStatus = "pending" | "finished" | "failed" | "image";
 
 interface Call {
 	readonly id: string;
@@ -58,9 +63,10 @@ function hasImage(parts: readonly Part[]): boolean {
 	return parts.some((part) => part.type === "image");
 }
 
-function resultStatus(isError: boolean | undefined, parts: readonly Part[]): CallStatus {
+/** How a result settles its call. Takes the raw content of a saved or live result. */
+export function resultStatus(isError: boolean | undefined, content: unknown): CallStatus {
 	if (isError === true) return "failed";
-	if (hasImage(parts)) return "image";
+	if (hasImage(partsOf(content))) return "image";
 	return "finished";
 }
 
@@ -73,9 +79,10 @@ function mergeStatus(previous: CallStatus | undefined, next: CallStatus): CallSt
  * Reads the branch once into per-call records: where a run may start, and how
  * each call ended.
  */
-function readCalls(entries: readonly SessionEntryLike[]): Call[] {
+function readCalls(entries: readonly SessionEntryLike[], live: ReadonlyMap<string, CallStatus>): Call[] {
 	const calls: Call[] = [];
-	const statuses = new Map<string, CallStatus>();
+	const statuses = new Map<string, CallStatus>(live);
+	const seen = new Set<string>();
 	let boundary = true;
 
 	for (const entry of entries) {
@@ -84,7 +91,7 @@ function readCalls(entries: readonly SessionEntryLike[]): Call[] {
 
 		if (message.role === "toolResult") {
 			if (typeof message.toolCallId !== "string") continue;
-			const status = resultStatus(message.isError, partsOf(message.content));
+			const status = resultStatus(message.isError, message.content);
 			statuses.set(message.toolCallId, mergeStatus(statuses.get(message.toolCallId), status));
 			continue;
 		}
@@ -97,7 +104,8 @@ function readCalls(entries: readonly SessionEntryLike[]): Call[] {
 		const parts = partsOf(message.content);
 		if (hasVisibleText(parts)) boundary = true;
 		for (const part of parts) {
-			if (!isToolCall(part)) continue;
+			if (!isToolCall(part) || seen.has(part.id)) continue;
+			seen.add(part.id);
 			calls.push({ id: part.id, name: part.name, args: part.arguments, startsRun: boundary, status: "pending" });
 			boundary = false;
 		}
@@ -110,10 +118,13 @@ function readCalls(entries: readonly SessionEntryLike[]): Call[] {
 /**
  * Returns only the runs worth folding, which is two or more calls. A single call
  * keeps its own row. Runs break on anything the user or the assistant said, on a
- * failed call, on a call that has not finished, and on a call that returned an
- * image, because those stay visible on their own.
+ * failed call, and on a call that returned an image, because those stay visible on
+ * their own. A call that is still running joins the run at once, so its row never
+ * shows alone first. `live` holds results the host has announced but not yet saved
+ * to the branch. A call id that appears twice, as a streaming message and again once
+ * saved, counts once. A tool with a live renderer of its own never folds.
  */
-export function groupToolRuns(entries: readonly SessionEntryLike[]): ToolRun[] {
+export function groupToolRuns(entries: readonly SessionEntryLike[], live: ReadonlyMap<string, CallStatus> = new Map()): ToolRun[] {
 	const runs: ToolRun[] = [];
 	let current: { toolName: string; members: ToolRunMember[] } | undefined;
 	const flush = () => {
@@ -121,16 +132,17 @@ export function groupToolRuns(entries: readonly SessionEntryLike[]): ToolRun[] {
 		current = undefined;
 	};
 
-	for (const call of readCalls(entries)) {
-		if (call.status !== "finished") {
+	for (const call of readCalls(entries, live)) {
+		if (call.status === "failed" || call.status === "image" || isPassThroughTool(call.name)) {
 			flush();
 			continue;
 		}
-		if (!current || current.toolName !== call.name || call.startsRun) {
+		const toolName = canonicalToolName(call.name);
+		if (!current || current.toolName !== toolName || call.startsRun) {
 			flush();
-			current = { toolName: call.name, members: [] };
+			current = { toolName, members: [] };
 		}
-		current.members.push({ toolCallId: call.id, args: call.args });
+		current.members.push({ toolCallId: call.id, args: call.args, pending: call.status === "pending" });
 	}
 	flush();
 	return runs;

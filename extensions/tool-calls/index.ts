@@ -1,7 +1,7 @@
-import type { ExtensionAPI, ExtensionContext, ToolRenderers } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { formatToolCallSummary, formatToolRunSummary, isPassThroughTool } from "./format.ts";
-import { groupToolRuns, type SessionEntryLike, type ToolRun } from "./runs.ts";
+import { FoldTracker } from "./folds.ts";
 
 const EMPTY_COMPONENT: Component = {
 	invalidate() {},
@@ -28,47 +28,16 @@ function fitLine(text: string): Component {
 	};
 }
 
-interface Fold {
-	readonly run: ToolRun;
-	readonly head: boolean;
-}
-
 export default function minimalToolCallsExtension(pi: ExtensionAPI): void {
-	let sessionManager: ExtensionContext["sessionManager"] | undefined;
-	let folds: { readonly key: string; readonly index: Map<string, Fold> } | undefined;
+	const folds = new FoldTracker();
 
-	/**
-	 * A tool renderer only sees its own call, so the run a call belongs to is read
-	 * back from the session branch. Rebuilt when the branch moves, cached between
-	 * renders because every row asks on every frame.
-	 */
-	function foldedRuns(): Map<string, Fold> | undefined {
-		if (!sessionManager) return undefined;
-		try {
-			const branch = sessionManager.getBranch();
-			const last = branch[branch.length - 1] as { readonly id?: string } | undefined;
-			const key = `${sessionManager.getSessionId()}:${sessionManager.getLeafId()}:${branch.length}:${last?.id ?? ""}`;
-			if (folds?.key !== key) {
-				const index = new Map<string, Fold>();
-				for (const run of groupToolRuns(branch as readonly SessionEntryLike[])) {
-					run.members.forEach((member, position) => index.set(member.toolCallId, { run, head: position === 0 }));
-				}
-				folds = { key, index };
-			}
-			return folds.index;
-		} catch {
-			return undefined;
-		}
-	}
-
-	pi.on("session_start", async (_event, ctx) => {
-		sessionManager = ctx.sessionManager;
-		folds = undefined;
-	});
-
-	pi.on("session_shutdown", async () => {
-		sessionManager = undefined;
-		folds = undefined;
+	pi.on("session_start", async (_event, ctx) => folds.reset(ctx.sessionManager));
+	pi.on("session_shutdown", async () => folds.reset());
+	pi.on("message_update", async (event) => folds.streamed(event.message));
+	pi.on("turn_end", async () => folds.settledStream());
+	pi.on("agent_end", async () => folds.settledStream());
+	pi.on("tool_execution_end", async (event) => {
+		if (event.parentToolCallId === undefined) folds.finished(event.toolCallId, event.isError, event.result?.content);
 	});
 
 	pi.registerToolRenderer((toolName, next): ToolRenderers => {
@@ -81,14 +50,16 @@ export default function minimalToolCallsExtension(pi: ExtensionAPI): void {
 				const expandKey = context.keyText?.("app.tools.expand") ?? "ctrl+o";
 				const hint = theme.fg("dim", `(${expandKey} to expand)`);
 
-				const fold = context.toolCallId === undefined ? undefined : foldedRuns()?.get(context.toolCallId);
+				const fold = context.toolCallId === undefined ? undefined : folds.fold(context.toolCallId);
+				if (context.toolCallId !== undefined) folds.drew(context.toolCallId, context.invalidate, fold);
 				if (fold && !context.expanded) {
 					if (!fold.head) return EMPTY_COMPONENT;
 					const summaries = fold.run.members.map((member) => formatToolCallSummary(fold.run.toolName, member.args, context.cwd));
 					const group = formatToolRunSummary(fold.run.toolName, summaries);
+					const dot = theme.fg(fold.running ? "warning" : "success", "●");
 					const label = theme.bold(theme.fg("text", group.verb));
 					const detail = group.detail ? ` ${theme.fg("muted", `(${group.detail})`)}` : "";
-					return fitLine(`${theme.fg("success", "●")} ${label}${detail} ${hint}`);
+					return fitLine(`${dot} ${label}${detail}${fold.running ? "" : ` ${hint}`}`);
 				}
 
 				const summary = formatToolCallSummary(toolName, args, context.cwd);
@@ -107,7 +78,7 @@ export default function minimalToolCallsExtension(pi: ExtensionAPI): void {
 				return new Text(`${dot} ${verb}${detail}${expandHint}`, 0, 0);
 			},
 			renderResult(result, options, theme, context) {
-				const fold = context.toolCallId === undefined ? undefined : foldedRuns()?.get(context.toolCallId);
+				const fold = context.toolCallId === undefined ? undefined : folds.fold(context.toolCallId);
 				if (fold && !options.expanded) return EMPTY_COMPONENT;
 
 				if (!options.expanded) {

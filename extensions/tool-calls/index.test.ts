@@ -288,7 +288,7 @@ test("ctrl+o opens a folded run back into its own rows", async () => {
 	assert.deepEqual(linesOf(body), ["  file body"]);
 });
 
-test("a call that has not finished yet keeps its own row", async () => {
+test("a call that is still running folds into its run with no expand hint", async () => {
 	const entries = [
 		callMessage(toolCall("t1", "read", { path: "/repo/a.ts" }), toolCall("t2", "read", { path: "/repo/b.ts" })),
 		toolResultEntry("t1"),
@@ -299,10 +299,10 @@ test("a call that has not finished yet keeps its own row", async () => {
 	const read = build("read");
 
 	const head = read.renderCall({ path: "/repo/a.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t1" }));
-	assert.match(textOf(head), /Read 2 files/);
+	assert.equal(textOf(head), "● Read 3 files (a.ts, b.ts, c.ts)");
 
 	const running = read.renderCall({ path: "/repo/c.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t3", isPartial: true }));
-	assert.equal(textOf(running), "● Read (c.ts)");
+	assert.deepEqual(linesOf(running), []);
 });
 
 test("without a session every call keeps its own row", () => {
@@ -311,3 +311,123 @@ test("without a session every call keeps its own row", () => {
 	const first = read.renderCall({ path: "/repo/src/a.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t1" }));
 	assert.equal(textOf(first), "● Read (src/a.ts) (ctrl+o to expand)");
 });
+
+/**
+ * Drives the extension the way the host does: the model streams a message, tools
+ * run, results land, and the message is saved to the branch last. Each row
+ * is drawn at the moment the host would draw it.
+ */
+async function liveTranscript() {
+	const entries: Record<string, unknown>[] = [];
+	const session = {
+		getSessionId: () => "live",
+		getLeafId: () => `live-${entries.length - 1}`,
+		getEntries: () => entries,
+		getBranch: () => entries,
+	};
+	const { fake, build, theme } = setup();
+	// A stub session manager is deliberate: the renderers only read the branch and its ids.
+	await fake.fireEvent("session_start", { reason: "new" }, { sessionManager: session } as unknown as ExtensionContext);
+
+	const redraws: string[] = [];
+	const ctx = {} as unknown as ExtensionContext;
+	return {
+		redraws,
+		/** The model streams a message holding these parts. */
+		stream: (...parts: Record<string, unknown>[]) =>
+			fake.fireEvent("message_update", { type: "message_update", message: { role: "assistant", content: parts } }, ctx),
+		/** The host finishes a tool. */
+		finish: (toolCallId: string, options: { isError?: boolean; image?: boolean } = {}) =>
+			fake.fireEvent(
+				"tool_execution_end",
+				{
+					type: "tool_execution_end",
+					toolCallId,
+					isError: options.isError ?? false,
+					result: { content: options.image ? [{ type: "image" }] : [{ type: "text", text: "ok" }] },
+				},
+				ctx,
+			),
+		/** The host saves a message to the branch. */
+		save: (entry: Record<string, unknown>) => entries.push({ id: `live-${entries.length}`, ...entry }),
+		/** The host draws a row. */
+		draw: (toolName: string, toolCallId: string, args: Record<string, unknown>) =>
+			linesOf(
+				build(toolName).renderCall(args, theme, renderContext({ cwd: "/repo", toolCallId, invalidate: () => redraws.push(toolCallId) })),
+			),
+	};
+}
+
+test("a row that joins a run is never drawn on its own", async () => {
+	const live = await liveTranscript();
+
+	await live.stream(toolCall("t1", "bash", { command: "echo a" }));
+	assert.deepEqual(live.draw("bash", "t1", { command: "echo a" }), ["● Ran (echo a) (ctrl+o to expand)"]);
+	await live.finish("t1");
+	live.save(callMessage(toolCall("t1", "bash", { command: "echo a" })));
+	live.save(toolResultEntry("t1"));
+
+	await live.stream(toolCall("t2", "bash", { command: "echo b" }));
+	assert.deepEqual(live.redraws, ["t1"], "the first row is redrawn into the run before the new row exists");
+	assert.deepEqual(live.draw("bash", "t2", { command: "echo b" }), [], "the new row is hidden from its first frame");
+	assert.deepEqual(live.draw("bash", "t1", { command: "echo a" }), ["● Ran 2 commands (echo a, echo b)"]);
+
+	live.save(callMessage(toolCall("t2", "bash", { command: "echo b" })));
+	await live.finish("t2");
+	live.save(toolResultEntry("t2"));
+	assert.deepEqual(live.redraws, ["t1", "t1"], "finishing the last call refreshes the run");
+	assert.deepEqual(live.draw("bash", "t1", { command: "echo a" }), ["● Ran 2 commands (echo a, echo b) (ctrl+o to expand)"]);
+	assert.deepEqual(live.draw("bash", "t2", { command: "echo b" }), []);
+});
+
+test("a call that follows new assistant text starts its own row and leaves earlier rows alone", async () => {
+	const live = await liveTranscript();
+	await live.stream(toolCall("t1", "read", { path: "/repo/a.ts" }));
+	live.draw("read", "t1", { path: "/repo/a.ts" });
+	await live.finish("t1");
+	live.save(callMessage(toolCall("t1", "read", { path: "/repo/a.ts" })));
+	live.save(toolResultEntry("t1"));
+
+	await live.stream({ type: "text", text: "Now the next file." }, toolCall("t2", "read", { path: "/repo/b.ts" }));
+	assert.deepEqual(live.redraws, []);
+	assert.deepEqual(live.draw("read", "t2", { path: "/repo/b.ts" }), ["● Read (b.ts) (ctrl+o to expand)"]);
+});
+
+test("a call that fails steps out of its run and shows its own row", async () => {
+	const live = await liveTranscript();
+	await live.stream(toolCall("t1", "bash", { command: "ok" }));
+	live.draw("bash", "t1", { command: "ok" });
+	await live.finish("t1");
+	live.save(callMessage(toolCall("t1", "bash", { command: "ok" })));
+	live.save(toolResultEntry("t1"));
+	await live.stream(toolCall("t2", "bash", { command: "boom" }));
+	live.draw("bash", "t2", { command: "boom" });
+	live.draw("bash", "t1", { command: "ok" });
+	live.redraws.length = 0;
+
+	await live.finish("t2", { isError: true });
+	assert.deepEqual([...live.redraws].sort(), ["t1", "t2"]);
+	assert.deepEqual(live.draw("bash", "t1", { command: "ok" }), ["● Ran (ok) (ctrl+o to expand)"]);
+	assert.match(live.draw("bash", "t2", { command: "boom" }).join("\n"), /Ran \(boom\)/);
+});
+
+for (const [tool, first, second, expected] of [
+	["edit", { path: "/repo/a.ts" }, { path: "/repo/b.ts" }, "● Edited 2 files (a.ts, b.ts)"],
+	["write", { path: "/repo/a.ts" }, { path: "/repo/b.ts" }, "● Wrote 2 files (a.ts, b.ts)"],
+	["grep", { pattern: "foo" }, { pattern: "bar" }, "● Explored 2 times (foo, bar)"],
+	["web_search", { query: "one" }, { query: "two" }, "● Searched 2 times (one, two)"],
+	["mcp__custom-tools__bash", { command: "ls" }, { command: "pwd" }, "● Ran 2 commands (ls, pwd)"],
+] as const) {
+	test(`${tool} calls fold at draw time like any other tool`, async () => {
+		const live = await liveTranscript();
+		await live.stream(toolCall("t1", tool, first));
+		live.draw(tool, "t1", first);
+		await live.finish("t1");
+		live.save(callMessage(toolCall("t1", tool, first)));
+		live.save(toolResultEntry("t1"));
+
+		await live.stream(toolCall("t2", tool, second));
+		assert.deepEqual(live.draw(tool, "t2", second), []);
+		assert.deepEqual(live.draw(tool, "t1", first), [expected]);
+	});
+}

@@ -103,8 +103,33 @@ test("a failed call breaks the run and stays visible", () => {
 	assert.deepEqual(groupToolRuns(entries), []);
 });
 
-test("a call with no result yet breaks the run", () => {
+test("a call that is still running joins the run and is marked pending", () => {
 	const entries = [assistant(call("t1", "read"), call("t2", "read")), result("t1")];
+	const runs = groupToolRuns(entries);
+	assert.deepEqual(ids(runs), [["t1", "t2"]]);
+	assert.deepEqual(runs[0]?.members.map((member) => member.pending), [false, true]);
+});
+
+test("a live result settles a call before its result is saved to the branch", () => {
+	const entries = [assistant(call("t1", "read"), call("t2", "read")), result("t1")];
+	const runs = groupToolRuns(entries, new Map([["t2", "finished"]]));
+	assert.deepEqual(runs[0]?.members.map((member) => member.pending), [false, false]);
+});
+
+test("a live failure splits the run before its result is saved to the branch", () => {
+	const entries = [assistant(call("t1", "read"), call("t2", "read"), call("t3", "read")), result("t1"), result("t3")];
+	assert.deepEqual(ids(groupToolRuns(entries, new Map([["t2", "failed"]]))), []);
+});
+
+test("one tool reached through different harness names folds together", () => {
+	const entries = [assistant(call("t1", "bash"), call("t2", "agy_bash"), call("t3", "mcp__custom-tools__bash")), result("t1"), result("t2"), result("t3")];
+	const runs = groupToolRuns(entries);
+	assert.deepEqual(ids(runs), [["t1", "t2", "t3"]]);
+	assert.equal(runs[0]?.toolName, "bash");
+});
+
+test("a tool with its own live renderer never folds", () => {
+	const entries = [assistant(call("t1", "agy_run"), call("t2", "agy_run")), result("t1"), result("t2")];
 	assert.deepEqual(groupToolRuns(entries), []);
 });
 
