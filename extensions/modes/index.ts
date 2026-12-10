@@ -50,7 +50,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	let pstackSkillPath: string | undefined;
 
 	pi.registerFlag("poteto", {
-		description: "Start in poteto mode (pstack discipline, medium effort cap, single-thread default)",
+		description: "Start in poteto mode (pstack skills and routing)",
 		type: "boolean",
 		default: false,
 	});
@@ -92,13 +92,6 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	function applyMode(next: AgentMode, ctx: ExtensionContext, announce: boolean): void {
 		activeMode = next;
 		pstackSkillPath = findPotetoSkillPath(pi);
-
-		if (activeMode === "poteto") {
-			const currentThinking = pi.getThinkingLevel();
-			if (currentThinking === "xhigh" || currentThinking === "max") {
-				pi.setThinkingLevel("medium");
-			}
-		}
 
 		syncStatus(ctx);
 		persistMode();

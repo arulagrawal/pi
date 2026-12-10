@@ -100,7 +100,7 @@ What the extension adds, and how it fits this config:
 
 - **Tools and commands:** `agent`, `send_message`, `list_agents`, `stop_agent`, `/pstack-agents`, `ask_user_question`, `schedule_wakeup`, `/loop`. The pstack skills (`arena`, `swarm`, `interrogate`, `how`, `why`) call these, so fan-out and independent reviews run instead of degrading to one pass. They sit beside `pi-subagents` (`subagent`, used for the `agy-*` profiles) and `pi-ask-question-lite` (`ask`) without name clashes.
 - **Models:** pstack's family aliases (`opus`, `sonnet`, `haiku`) resolve to the session's own provider when it serves the same model ids, so a `claude-bridge` session runs children on `claude-bridge/*` instead of failing with `No API key found for anthropic`.
-- **Mandate:** pstack's session-start mandate is added to the system prompt only in `poteto` mode. The `modes` extension emits `pstack:session-hook` on every mode change. The skill-path note, the Pi tool mapping, and the parallel-calls note are always added.
+- **Mandate:** pstack's short session-start pointer (start at Tier 1, raise the tier as the task needs) is added to the system prompt only in `poteto` mode. The `modes` extension emits `pstack:session-hook` on every mode change, and adds its own hidden message with the skill path and routing paths. pstack has no effort cap or model bans. The skill-path note, the Pi tool mapping, and the parallel-calls note are always added.
 - **Children:** each agent is a `pi --mode rpc` process started through the same `bin/pi` launcher, so it loads the same packages and settings.
 
 ## Antigravity

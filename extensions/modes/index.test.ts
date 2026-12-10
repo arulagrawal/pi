@@ -211,23 +211,15 @@ test("/poteto without arguments toggles poteto mode", async (t) => {
 	assert.equal(modeStatus(holder), "mode: poteto");
 });
 
-test("entering poteto mode caps xhigh effort at medium", async (t) => {
-	const { fake, holder, ctx } = setup(t, { thinkingLevel: "xhigh" });
-	await fake.fireEvent("session_start", {}, ctx);
+test("entering poteto mode leaves the reasoning effort alone", async (t) => {
+	for (const level of ["low", "xhigh", "max"]) {
+		const { fake, ctx } = setup(t, { thinkingLevel: level });
+		await fake.fireEvent("session_start", {}, ctx);
 
-	await fake.fireCommand("poteto", "on", ctx);
+		await fake.fireCommand("poteto", "on", ctx);
 
-	assert.equal(fake.thinkingLevel, "medium");
-	assert.equal(modeStatus(holder), "mode: poteto");
-});
-
-test("entering poteto mode leaves effort alone below the cap", async (t) => {
-	const { fake, ctx } = setup(t, { thinkingLevel: "low" });
-	await fake.fireEvent("session_start", {}, ctx);
-
-	await fake.fireCommand("poteto", "on", ctx);
-
-	assert.equal(fake.thinkingLevel, "low");
+		assert.equal(fake.thinkingLevel, level);
+	}
 });
 
 test("outside poteto mode the context event strips earlier poteto prompt blocks", async (t) => {

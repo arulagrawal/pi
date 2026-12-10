@@ -4,8 +4,6 @@ Keep prompt prefixes stable and work token-efficiently without lossy stdout wrap
 
 ## Context and token discipline
 - Read targeted slices of files (`read` with line ranges, `rg`, `sed -n`, `head`) instead of dumping whole logs or large files into context.
-- Delegate bulk exploration (>500 lines of logs or multi-directory surveys) and independent reviews to subagents (`subagent`) so the main conversation context stays small and cached.
-- Keep reasoning effort at `medium` by default. Raise to `high` only for stubborn bugs or approved architectural one-way doors.
 - Do not install or route commands through lossy CLI output rewriters (such as RTK); prefer native flags (`--quiet`, `--json`, bounded `rg` queries) that preserve exact file paths, line numbers, and exit codes.
 
 ## Poteto mode entry
