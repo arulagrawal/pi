@@ -7,6 +7,7 @@ import { Worker } from "node:worker_threads";
 import {
 	type Account,
 	addAccount,
+	isInsecureBaseUrl,
 	literalApiKey,
 	loadAccounts,
 	normalizeBaseUrl,
@@ -25,6 +26,22 @@ test("normalizeBaseUrl strips trailing slash and /v1", () => {
 	assert.equal(normalizeBaseUrl("http://localhost:8317"), "http://localhost:8317");
 	assert.throws(() => normalizeBaseUrl("ftp://x"), /http or https/);
 	assert.throws(() => normalizeBaseUrl("nope"), /valid URL/);
+});
+
+test("normalizeBaseUrl rejects plain http off loopback", () => {
+	assert.throws(() => normalizeBaseUrl("http://cpa.example.com"), /loopback/);
+	assert.throws(() => normalizeBaseUrl("http://10.0.0.5:8317"), /loopback/);
+	for (const allowed of ["http://localhost:8317", "http://127.0.0.1:8317", "http://127.9.8.7", "http://[::1]:8317"]) {
+		assert.equal(normalizeBaseUrl(allowed), allowed);
+	}
+});
+
+test("isInsecureBaseUrl flags only plain http off loopback", () => {
+	assert.equal(isInsecureBaseUrl("http://cpa.example.com"), true);
+	assert.equal(isInsecureBaseUrl("https://cpa.example.com"), false);
+	assert.equal(isInsecureBaseUrl("http://localhost:8317"), false);
+	assert.equal(isInsecureBaseUrl("http://127.0.0.1:8317"), false);
+	assert.equal(isInsecureBaseUrl("http://[::1]:8317"), false);
 });
 
 test("literalApiKey escapes interpolation syntax", () => {
@@ -72,6 +89,21 @@ test("loadAccounts normalizes baseUrl and skips malformed entries with an indexe
 	assert.equal(warn.mock.calls.length, 2);
 	assert.match(String(warn.mock.calls[0]?.arguments[0]), /index 1/);
 	assert.match(String(warn.mock.calls[1]?.arguments[0]), /index 2/);
+});
+
+test("loadAccounts keeps a stored plain-http non-loopback account so status can flag it", (t) => {
+	const path = join(tempDir(t), "cpa-accounts.json");
+	writeFileSync(
+		path,
+		JSON.stringify({
+			accounts: [{ id: "cpa-legacy", baseUrl: "http://cpa.example.com/v1", key: "k1", modelIds: ["m"] }],
+		}),
+	);
+
+	const accounts = loadAccounts(path);
+
+	assert.deepEqual(accounts, [{ id: "cpa-legacy", baseUrl: "http://cpa.example.com", key: "k1", modelIds: ["m"] }]);
+	assert.equal(isInsecureBaseUrl(accounts[0]!.baseUrl), true);
 });
 
 test("overlapping saves never collide and leave one parseable file", async (t) => {

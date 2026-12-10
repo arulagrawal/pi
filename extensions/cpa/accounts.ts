@@ -19,8 +19,18 @@ export interface NewAccount {
 
 export const PROVIDER_PREFIX = "cpa-";
 
-/** Strips trailing slashes and a trailing /v1 so every key shares one canonical origin form. */
-export function normalizeBaseUrl(input: string): string {
+/** True for plain http URLs whose host is not loopback, so a bearer key would cross the network in clear text. */
+export function isInsecureBaseUrl(baseUrl: string): boolean {
+	const url = new URL(baseUrl);
+	return url.protocol === "http:" && !isLoopbackHost(url.hostname);
+}
+
+function isLoopbackHost(hostname: string): boolean {
+	const host = hostname.replace(/^\[(.*)\]$/, "$1").toLowerCase();
+	return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
+function parseBaseUrl(input: string): URL {
 	let url: URL;
 	try {
 		url = new URL(input.trim());
@@ -30,8 +40,31 @@ export function normalizeBaseUrl(input: string): string {
 	if (url.protocol !== "http:" && url.protocol !== "https:") {
 		throw new Error(`CPA URL must be http or https: ${input.trim()}`);
 	}
+	return url;
+}
+
+function canonicalBaseUrl(url: URL): string {
 	const path = url.pathname.replace(/\/+$/, "").replace(/\/v1$/, "");
 	return `${url.origin}${path}`;
+}
+
+/** Strips trailing slashes and a trailing /v1 so every key shares one canonical origin form. Rejects unsafe http. */
+export function normalizeBaseUrl(input: string): string {
+	const url = parseBaseUrl(input);
+	if (url.protocol === "http:" && !isLoopbackHost(url.hostname)) {
+		throw new Error(
+			`Plain http is only allowed for loopback hosts (localhost, 127.0.0.0/8, ::1); use https for ${url.host}.`,
+		);
+	}
+	return canonicalBaseUrl(url);
+}
+
+/**
+ * Normalizes a URL read from an existing store. Older files may hold plain-http non-loopback URLs;
+ * they still load so /cpa-status can report them as insecure instead of silently dropping the key.
+ */
+export function normalizeStoredBaseUrl(input: string): string {
+	return canonicalBaseUrl(parseBaseUrl(input));
 }
 
 /** Pi interpolates `$VAR` and `!cmd` in apiKey strings. Escape so a stored key is always literal. */
@@ -116,7 +149,7 @@ function parseAccount(value: unknown, index: number): Account | undefined {
 	}
 	let baseUrl: string;
 	try {
-		baseUrl = normalizeBaseUrl(a.baseUrl);
+		baseUrl = normalizeStoredBaseUrl(a.baseUrl);
 	} catch (error) {
 		console.warn(`Skipping CPA account at index ${index}: ${error instanceof Error ? error.message : String(error)}`);
 		return undefined;

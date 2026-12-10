@@ -1,9 +1,15 @@
 import { join } from "node:path";
-import type { OAuthCredentials, OAuthLoginCallbacks } from "@earendil-works/pi-ai/compat";
+import {
+	type ApiKeyCredential,
+	createProvider,
+	openAICompletionsApi,
+	type ProviderAuthInteraction,
+} from "@earendil-works/pi-ai/compat";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
 	type Account,
 	displayName,
+	isInsecureBaseUrl,
 	literalApiKey,
 	loadAccounts,
 	normalizeBaseUrl,
@@ -17,7 +23,12 @@ import { discoverModelIds } from "./discovery.ts";
 import { type KnownModels, loadKnownModels, toModelConfigs } from "./models.ts";
 
 const ENTRY_PROVIDER = "cpa";
-const NEVER_EXPIRES = Number.MAX_SAFE_INTEGER;
+/**
+ * Native api-key login must return one credential, and Pi stores it under the login provider's id.
+ * This placeholder is never used for a request: provider "cpa" lists no models and only collects
+ * new keys. The real keys stay in cpa-accounts.json, so auth.json keeps a single inert entry.
+ */
+const ENTRY_PLACEHOLDER_KEY = ENTRY_PROVIDER;
 
 export default function (pi: ExtensionAPI) {
 	const storePath = join(getAgentDir(), "cpa-accounts.json");
@@ -31,76 +42,81 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function register(account: Account): void {
-		if (account.modelIds.length === 0) {
+		if (isInsecureBaseUrl(account.baseUrl)) {
+			// Plain http to a non-loopback host would leak the key, so nothing is registered and no request can run.
 			pi.unregisterProvider(account.id);
 			return;
 		}
-		known ??= loadKnownModels();
+		const catalog = (known ??= loadKnownModels());
 		pi.registerProvider(account.id, {
 			name: displayName(account),
 			baseUrl: `${account.baseUrl}/v1`,
 			apiKey: literalApiKey(account.key),
 			api: "openai-completions",
-			models: toModelConfigs(account.modelIds, known),
+			models: toModelConfigs(account.modelIds, catalog),
+			async refreshModels(context) {
+				const current = accounts.find((a) => a.id === account.id);
+				if (!current) throw new Error(`CPA key ${account.id} is no longer configured.`);
+				if (!context.allowNetwork) return toModelConfigs(current.modelIds, catalog);
+				try {
+					const modelIds = await discoverModelIds(current.baseUrl, current.key, context.signal);
+					lastError.delete(current.id);
+					commit(replaceModels(accounts, current.id, modelIds));
+					return toModelConfigs(modelIds, catalog);
+				} catch (error) {
+					lastError.set(current.id, error instanceof Error ? error.message : String(error));
+					throw error;
+				}
+			},
 		});
 	}
 
-	/** Re-runs discovery for one account. Keeps cached models and records the error on failure. */
-	async function refresh(account: Account, signal?: AbortSignal): Promise<string | undefined> {
-		try {
-			const modelIds = await discoverModelIds(account.baseUrl, account.key, signal);
-			lastError.delete(account.id);
-			commit(replaceModels(accounts, account.id, modelIds));
-			const updated = accounts.find((a) => a.id === account.id);
-			if (updated) register(updated);
-			return undefined;
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			lastError.set(account.id, message);
-			return message;
-		}
-	}
-
-	async function login(callbacks: OAuthLoginCallbacks): Promise<OAuthCredentials> {
+	/** Collects one key, validates it against the server, and registers it as its own provider. */
+	async function login(interaction: ProviderAuthInteraction): Promise<ApiKeyCredential> {
 		const lastUrl = accounts.at(-1)?.baseUrl;
-		const urlInput = await callbacks.onPrompt({
+		const urlInput = await interaction.prompt({
+			type: "text",
 			message: "CPA URL",
 			placeholder: lastUrl ?? "https://cpa.example.com",
-			allowEmpty: lastUrl !== undefined,
 		});
 		const baseUrl = normalizeBaseUrl(urlInput.trim() || lastUrl || "");
-		const key = (await callbacks.onPrompt({ message: `API key for ${baseUrl}` })).trim();
+		const key = (await interaction.prompt({ type: "secret", message: `API key for ${baseUrl}` })).trim();
 		const label = (
-			await callbacks.onPrompt({ message: "Label (optional, becomes the provider id)", allowEmpty: true })
+			await interaction.prompt({ type: "text", message: "Label (optional, becomes the provider id)" })
 		).trim();
 
 		const validated = validateAccountInput(accounts, { baseUrl, key, label, modelIds: [] });
-		callbacks.onProgress?.(`Discovering models at ${validated.baseUrl}...`);
-		const modelIds = await discoverModelIds(validated.baseUrl, validated.key, callbacks.signal);
+		interaction.notify({ type: "progress", message: `Discovering models at ${validated.baseUrl}...` });
+		const modelIds = await discoverModelIds(validated.baseUrl, validated.key, interaction.signal);
 
 		const added: Account = { ...validated, modelIds };
 		commit([...accounts, added]);
 		register(added);
-		callbacks.onProgress?.(`Added ${added.id}: ${modelIds.length} models.`);
-		return { access: ENTRY_PROVIDER, refresh: ENTRY_PROVIDER, expires: NEVER_EXPIRES };
+		interaction.notify({ type: "progress", message: `Added ${added.id}: ${modelIds.length} models.` });
+		return { type: "api_key", key: ENTRY_PLACEHOLDER_KEY };
 	}
 
-	pi.registerProvider(ENTRY_PROVIDER, {
-		name: "CPA",
-		oauth: {
-			name: "CPA (add a key)",
-			login,
-			refreshToken: async (credentials) => credentials,
-			getApiKey: (credentials) => credentials.access,
-		},
-	});
+	pi.registerProvider(
+		createProvider({
+			id: ENTRY_PROVIDER,
+			name: "CPA",
+			auth: {
+				apiKey: {
+					name: "CPA (add a key)",
+					login,
+					async resolve({ credential }) {
+						return credential?.key
+							? { auth: { apiKey: credential.key }, source: "CPA login" }
+							: undefined;
+					},
+				},
+			},
+			models: [],
+			api: openAICompletionsApi(),
+		}),
+	);
 
 	for (const account of accounts) register(account);
-
-	pi.on("session_start", async (event) => {
-		if (event.reason !== "startup") return;
-		await Promise.all(accounts.map((account) => refresh(account)));
-	});
 
 	pi.registerCommand("cpa-refresh", {
 		description: "Re-run model discovery for every CPA key (or one: /cpa-refresh <provider-id>)",
@@ -111,13 +127,21 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify(target ? `No CPA key named ${target}.` : "No CPA keys. Run /login and choose CPA.", "warning");
 				return;
 			}
-			const lines = await Promise.all(
-				selected.map(async (account) => {
-					const error = await refresh(account, ctx.signal);
-					const count = accounts.find((a) => a.id === account.id)?.modelIds.length ?? 0;
-					return error ? `${account.id}: FAILED (${error}), kept ${count} cached` : `${account.id}: ${count} models`;
-				}),
-			);
+			const secure = selected.filter((account) => !isInsecureBaseUrl(account.baseUrl));
+			const result = await ctx.modelRegistry.refresh({
+				providers: secure.map((account) => account.id),
+				signal: ctx.signal,
+			});
+			const lines = selected.map((account) => {
+				const count = accounts.find((a) => a.id === account.id)?.modelIds.length ?? 0;
+				if (isInsecureBaseUrl(account.baseUrl)) {
+					return `${account.id}: FAILED (insecure (http), key not sent), kept ${count} cached`;
+				}
+				const error = result.errors.get(account.id);
+				if (error) return `${account.id}: FAILED (${error.message}), kept ${count} cached`;
+				if (result.aborted) return `${account.id}: FAILED (refresh cancelled), kept ${count} cached`;
+				return `${account.id}: ${count} models`;
+			});
 			ctx.ui.notify(lines.join("\n"), lines.some((l) => l.includes("FAILED")) ? "warning" : "info");
 		},
 	});
@@ -131,7 +155,8 @@ export default function (pi: ExtensionAPI) {
 			}
 			const lines = accounts.map((a) => {
 				const error = lastError.get(a.id);
-				return `${a.id}  ${a.baseUrl}  key …${a.key.slice(-4)}  ${a.modelIds.length} models${error ? `  last refresh failed: ${error}` : ""}`;
+				const insecure = isInsecureBaseUrl(a.baseUrl) ? "  insecure (http)" : "";
+				return `${a.id}  ${a.baseUrl}${insecure}  key …${a.key.slice(-4)}  ${a.modelIds.length} models${error ? `  last refresh failed: ${error}` : ""}`;
 			});
 			ctx.ui.notify(lines.join("\n"), "info");
 		},
