@@ -12,7 +12,13 @@ export interface ProviderQuotaSnapshot {
 
 export type QuotaSourceKind = "claude" | "codex";
 
+export interface QuotaCacheDoc {
+	readonly claude?: ProviderQuotaSnapshot;
+	readonly codex?: ProviderQuotaSnapshot;
+}
+
 const MAX_UTILIZATION_FRACTION = 1.5;
+const MAX_UTILIZATION_PERCENT = MAX_UTILIZATION_FRACTION * 100;
 const MAX_EPOCH_SECONDS = 10_000_000_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -39,6 +45,44 @@ function normalizeEpochSeconds(raw: number | undefined): number | undefined {
 
 function clampPercent(raw: number): number {
 	return Math.max(0, Math.min(100, raw));
+}
+
+interface RawQuotaWindow {
+	readonly usedPercent: unknown;
+	readonly resetsAt?: unknown;
+	readonly resetAfterSeconds?: unknown;
+}
+
+function toQuotaWindow(raw: RawQuotaWindow, nowMs: number): QuotaWindow | undefined {
+	const used = parseFiniteNumber(raw.usedPercent);
+	if (used === undefined || used < 0 || used > MAX_UTILIZATION_PERCENT) return undefined;
+
+	let resetsAt = normalizeEpochSeconds(parseFiniteNumber(raw.resetsAt));
+	if (resetsAt === undefined) {
+		const after = parseFiniteNumber(raw.resetAfterSeconds);
+		if (after !== undefined && after > 0) {
+			resetsAt = Math.floor(nowMs / 1000 + after);
+		}
+	}
+	return {
+		usedPercent: clampPercent(used),
+		...(resetsAt !== undefined ? { resetsAt } : {}),
+	};
+}
+
+function makeSnapshot(
+	kind: QuotaSourceKind,
+	fiveHour: QuotaWindow | undefined,
+	weekly: QuotaWindow | undefined,
+	nowMs: number,
+): ProviderQuotaSnapshot | undefined {
+	if (!fiveHour && !weekly) return undefined;
+	return {
+		providerId: kind,
+		capturedAtMs: nowMs,
+		...(fiveHour ? { fiveHour } : {}),
+		...(weekly ? { weekly } : {}),
+	};
 }
 
 function lowerHeaders(headers: Readonly<Record<string, string | undefined>>): Map<string, string> {
@@ -75,16 +119,7 @@ export function parseAnthropicRateLimitHeaders(
 		};
 	};
 
-	const fiveHour = readWindow("5h");
-	const weekly = readWindow("7d");
-	if (!fiveHour && !weekly) return undefined;
-
-	return {
-		providerId: "claude",
-		capturedAtMs: nowMs,
-		...(fiveHour ? { fiveHour } : {}),
-		...(weekly ? { weekly } : {}),
-	};
+	return makeSnapshot("claude", readWindow("5h"), readWindow("7d"), nowMs);
 }
 
 export function parseCodexRateLimitHeaders(
@@ -93,33 +128,17 @@ export function parseCodexRateLimitHeaders(
 ): ProviderQuotaSnapshot | undefined {
 	const map = lowerHeaders(headers);
 
-	const readCodexWindow = (slot: "primary" | "secondary"): QuotaWindow | undefined => {
-		const used = parseFiniteNumber(map.get(`x-codex-${slot}-used-percent`));
-		if (used === undefined || used < 0 || used > 150) return undefined;
+	const readCodexWindow = (slot: "primary" | "secondary"): QuotaWindow | undefined =>
+		toQuotaWindow(
+			{
+				usedPercent: map.get(`x-codex-${slot}-used-percent`),
+				resetsAt: map.get(`x-codex-${slot}-reset-at`),
+				resetAfterSeconds: map.get(`x-codex-${slot}-reset-after-seconds`),
+			},
+			nowMs,
+		);
 
-		let resetsAt = normalizeEpochSeconds(parseFiniteNumber(map.get(`x-codex-${slot}-reset-at`)));
-		if (resetsAt === undefined) {
-			const resetAfter = parseFiniteNumber(map.get(`x-codex-${slot}-reset-after-seconds`));
-			if (resetAfter !== undefined && resetAfter > 0) {
-				resetsAt = Math.floor(nowMs / 1000 + resetAfter);
-			}
-		}
-		return {
-			usedPercent: clampPercent(used),
-			...(resetsAt !== undefined ? { resetsAt } : {}),
-		};
-	};
-
-	const fiveHour = readCodexWindow("primary");
-	const weekly = readCodexWindow("secondary");
-	if (!fiveHour && !weekly) return undefined;
-
-	return {
-		providerId: "codex",
-		capturedAtMs: nowMs,
-		...(fiveHour ? { fiveHour } : {}),
-		...(weekly ? { weekly } : {}),
-	};
+	return makeSnapshot("codex", readCodexWindow("primary"), readCodexWindow("secondary"), nowMs);
 }
 
 export function parseCodexWhamUsagePayload(
@@ -132,32 +151,55 @@ export function parseCodexWhamUsagePayload(
 
 	const parseWindowObj = (raw: unknown): QuotaWindow | undefined => {
 		if (!isRecord(raw)) return undefined;
-		const used = parseFiniteNumber(raw.used_percent);
-		if (used === undefined || used < 0 || used > 150) return undefined;
-
-		let resetsAt = normalizeEpochSeconds(parseFiniteNumber(raw.reset_at));
-		if (resetsAt === undefined) {
-			const after = parseFiniteNumber(raw.reset_after_seconds);
-			if (after !== undefined && after > 0) {
-				resetsAt = Math.floor(nowMs / 1000 + after);
-			}
-		}
-		return {
-			usedPercent: clampPercent(used),
-			...(resetsAt !== undefined ? { resetsAt } : {}),
-		};
+		return toQuotaWindow(
+			{
+				usedPercent: raw.used_percent,
+				resetsAt: raw.reset_at,
+				resetAfterSeconds: raw.reset_after_seconds,
+			},
+			nowMs,
+		);
 	};
 
-	const fiveHour = parseWindowObj(rateLimit.primary_window);
-	const weekly = parseWindowObj(rateLimit.secondary_window);
-	if (!fiveHour && !weekly) return undefined;
+	return makeSnapshot(
+		"codex",
+		parseWindowObj(rateLimit.primary_window),
+		parseWindowObj(rateLimit.secondary_window),
+		nowMs,
+	);
+}
 
+function toCachedQuotaWindow(raw: unknown): QuotaWindow | undefined {
+	if (!isRecord(raw)) return undefined;
+	const usedPercent = parseFiniteNumber(raw.usedPercent);
+	if (usedPercent === undefined || usedPercent < 0 || usedPercent > 100) return undefined;
+	const resetsAt = normalizeEpochSeconds(parseFiniteNumber(raw.resetsAt));
 	return {
-		providerId: "codex",
-		capturedAtMs: nowMs,
-		...(fiveHour ? { fiveHour } : {}),
-		...(weekly ? { weekly } : {}),
+		usedPercent,
+		...(resetsAt !== undefined ? { resetsAt } : {}),
 	};
+}
+
+function toCachedSnapshot(raw: unknown, kind: QuotaSourceKind): ProviderQuotaSnapshot | undefined {
+	if (!isRecord(raw) || typeof raw.providerId !== "string") return undefined;
+	const capturedAtMs = parseFiniteNumber(raw.capturedAtMs);
+	if (capturedAtMs === undefined || capturedAtMs < 0) return undefined;
+	return makeSnapshot(
+		kind,
+		toCachedQuotaWindow(raw.fiveHour),
+		toCachedQuotaWindow(raw.weekly),
+		capturedAtMs,
+	);
+}
+
+export function parseQuotaCacheDoc(raw: unknown): QuotaCacheDoc {
+	if (!isRecord(raw)) return {};
+	const doc: { claude?: ProviderQuotaSnapshot; codex?: ProviderQuotaSnapshot } = {};
+	const claude = toCachedSnapshot(raw.claude, "claude");
+	if (claude) doc.claude = claude;
+	const codex = toCachedSnapshot(raw.codex, "codex");
+	if (codex) doc.codex = codex;
+	return doc;
 }
 
 export function settleExpiredQuotaWindows(

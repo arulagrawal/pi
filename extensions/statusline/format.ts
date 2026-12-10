@@ -3,10 +3,13 @@ import {
 	formatResetDuration,
 	settleExpiredQuotaWindows,
 	type ProviderQuotaSnapshot,
-	type QuotaWindow,
 } from "./quota.ts";
 
 export type DisplayMode = "normal" | "poteto" | "plan";
+export type Severity = "ok" | "warning" | "error";
+
+const CONTEXT_WARNING_PERCENT = 70;
+const CONTEXT_ERROR_PERCENT = 90;
 
 export interface GitCompactStatus {
 	readonly branch?: string;
@@ -110,33 +113,88 @@ export function formatCompactGit(git: GitCompactStatus): string {
 
 export function formatContextPercent(percent: number | null): {
 	readonly label: string;
-	readonly severity: "ok" | "warning" | "error";
+	readonly severity: Severity;
 } {
-	const value = percent === null || !Number.isFinite(percent) ? 0 : Math.max(0, Math.round(percent));
-	const severity = value >= 90 ? "error" : value >= 70 ? "warning" : "ok";
-	return { label: `${value}%`, severity };
+	const value = normalizePercent(percent);
+	return { label: `${value}%`, severity: contextSeverity(value) };
 }
 
-function stylePercent(percent: number, style: StatuslineStyler): string {
-	const rounded = Math.max(0, Math.round(percent));
-	const label = `${rounded}%`;
-	if (rounded >= 90) return style.bold(style.error(label));
-	if (rounded >= 70) return style.bold(style.warning(label));
-	return style.bold(style.success(label));
+function contextSeverity(percent: number): Severity {
+	if (percent >= CONTEXT_ERROR_PERCENT) return "error";
+	if (percent >= CONTEXT_WARNING_PERCENT) return "warning";
+	return "ok";
 }
 
-function formatQuotaWindowChip(
-	prefix: string,
-	win: QuotaWindow,
+function styleBySeverity(severity: Severity, text: string, style: StatuslineStyler): string {
+	if (severity === "error") return style.bold(style.error(text));
+	if (severity === "warning") return style.bold(style.warning(text));
+	return style.bold(style.success(text));
+}
+
+function normalizePercent(percent: number | null): number {
+	if (percent === null || !Number.isFinite(percent)) return 0;
+	return Math.max(0, Math.round(percent));
+}
+
+export interface QuotaWindowReading {
+	readonly slot: "5h" | "wk";
+	readonly usedPercent: number;
+	readonly resetDuration?: string;
+}
+
+/** Settled, rounded quota windows shared by the footer chips and the /usage command. */
+export function formatQuotaWindows(
+	snapshot: ProviderQuotaSnapshot,
 	nowMs: number,
-	style: StatuslineStyler,
-): string {
-	const pct = stylePercent(win.usedPercent, style);
-	const reset = win.resetsAt !== undefined ? formatResetDuration(win.resetsAt, nowMs) : undefined;
-	return reset
-		? `${style.muted(prefix)} ${pct} ${style.dim(`(${reset})`)}`
-		: `${style.muted(prefix)} ${pct}`;
+): readonly QuotaWindowReading[] {
+	const settled = settleExpiredQuotaWindows(snapshot, nowMs);
+	const windows = [
+		["5h", settled.fiveHour],
+		["wk", settled.weekly],
+	] as const;
+	const readings: QuotaWindowReading[] = [];
+	for (const [slot, win] of windows) {
+		if (!win) continue;
+		const resetDuration = win.resetsAt !== undefined ? formatResetDuration(win.resetsAt, nowMs) : undefined;
+		readings.push({
+			slot,
+			usedPercent: normalizePercent(win.usedPercent),
+			...(resetDuration ? { resetDuration } : {}),
+		});
+	}
+	return readings;
 }
+
+function formatQuotaWindowChip(reading: QuotaWindowReading, style: StatuslineStyler): string {
+	const percent = styleBySeverity(
+		contextSeverity(reading.usedPercent),
+		`${reading.usedPercent}%`,
+		style,
+	);
+	return reading.resetDuration
+		? `${style.muted(reading.slot)} ${percent} ${style.dim(`(${reading.resetDuration})`)}`
+		: `${style.muted(reading.slot)} ${percent}`;
+}
+
+interface ModeStyle {
+	readonly dot: (style: StatuslineStyler) => string;
+	readonly label: (style: StatuslineStyler) => string;
+}
+
+const MODE_STYLE: Record<DisplayMode, ModeStyle> = {
+	plan: {
+		dot: (style) => style.accent("●"),
+		label: (style) => style.bold(style.accent("PLAN")),
+	},
+	poteto: {
+		dot: (style) => style.warning("●"),
+		label: (style) => style.bold(style.warning("POTETO")),
+	},
+	normal: {
+		dot: (style) => style.success("●"),
+		label: (style) => style.bold(style.accent("NORMAL")),
+	},
+};
 
 export function formatMinimalStatusline(
 	snapshot: StatuslineSnapshot,
@@ -145,19 +203,9 @@ export function formatMinimalStatusline(
 	const sep = style.dim(" | ");
 	const dotSep = style.dim(" · ");
 
-	const modeDot =
-		snapshot.mode === "plan"
-			? style.accent("●")
-			: snapshot.mode === "poteto"
-				? style.warning("●")
-				: style.success("●");
-
-	const modeLabel =
-		snapshot.mode === "plan"
-			? style.bold(style.accent("PLAN"))
-			: snapshot.mode === "poteto"
-				? style.bold(style.warning("POTETO"))
-				: style.bold(style.accent("NORMAL"));
+	const modeStyle = MODE_STYLE[snapshot.mode];
+	const modeDot = modeStyle.dot(style);
+	const modeLabel = modeStyle.label(style);
 
 	const shortDir = formatShortDir(snapshot.cwd, snapshot.homeDir);
 	const gitText = formatCompactGit(snapshot.git);
@@ -172,23 +220,13 @@ export function formatMinimalStatusline(
 	const rightSegments: string[] = [];
 	if (snapshot.quota) {
 		const nowMs = snapshot.nowMs ?? Date.now();
-		const settled = settleExpiredQuotaWindows(snapshot.quota, nowMs);
-		if (settled.fiveHour) {
-			rightSegments.push(formatQuotaWindowChip("5h", settled.fiveHour, nowMs, style));
-		}
-		if (settled.weekly) {
-			rightSegments.push(formatQuotaWindowChip("wk", settled.weekly, nowMs, style));
+		for (const reading of formatQuotaWindows(snapshot.quota, nowMs)) {
+			rightSegments.push(formatQuotaWindowChip(reading, style));
 		}
 	}
 
 	const ctxInfo = formatContextPercent(snapshot.contextPercent);
-	const ctxValue =
-		ctxInfo.severity === "error"
-			? style.bold(style.error(ctxInfo.label))
-			: ctxInfo.severity === "warning"
-				? style.bold(style.warning(ctxInfo.label))
-				: style.bold(style.success(ctxInfo.label));
-	rightSegments.push(`${style.muted("ctx")} ${ctxValue}`);
+	rightSegments.push(`${style.muted("ctx")} ${styleBySeverity(ctxInfo.severity, ctxInfo.label, style)}`);
 
 	return `${leftPart}${sep}${middlePart}${sep}${rightSegments.join(dotSep)}`;
 }

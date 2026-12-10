@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -38,7 +38,7 @@ interface Harness {
 
 function setup(
 	t: test.TestContext,
-	options: { models?: any; hasUI?: boolean; model?: any; branch?: string } = {},
+	options: { models?: any; hasUI?: boolean; model?: any; branch?: string; cacheBytes?: string } = {},
 ): Harness {
 	const agentDir = mkdtempSync(join(tmpdir(), "pi-statusline-glue-"));
 	const previous = process.env.PI_CODING_AGENT_DIR;
@@ -48,9 +48,13 @@ function setup(
 		else process.env.PI_CODING_AGENT_DIR = previous;
 		rmSync(agentDir, { recursive: true, force: true });
 	});
+	if (options.cacheBytes !== undefined) {
+		mkdirSync(join(agentDir, "cache"), { recursive: true });
+		writeFileSync(join(agentDir, "cache", "quota-usage.json"), options.cacheBytes, "utf8");
+	}
 
 	const fake = createFakePi();
-	(extension.default as (pi: unknown) => void)(fake.api);
+	extension.default(fake.api);
 	const holder = createFakeCtx({
 		cwd: "/home/arul/repos/pi",
 		hasUI: options.hasUI ?? true,
@@ -145,7 +149,7 @@ test("a cached snapshot survives a restart and renders before any new response",
 
 	// Simulate the next launch against the same agent directory.
 	const restarted = createFakePi();
-	(extension.default as (pi: unknown) => void)(restarted.api);
+	extension.default(restarted.api);
 	const holder = createFakeCtx({
 		cwd: "/home/arul/repos/pi",
 		model: { provider: "claude-bridge", id: "claude-sonnet-5-5", reasoning: true },
@@ -160,6 +164,25 @@ test("a cached snapshot survives a restart and renders before any new response",
 	) as { render(width: number): string[] };
 	const line = component.render(160).join("\n").trimEnd();
 	assert.match(line, /5h 32%/, "quota must be restored from the cache");
+});
+
+test("a corrupt quota cache is ignored instead of rendering NaN", async (t) => {
+	const harness = setup(t, {
+		cacheBytes: JSON.stringify({
+			claude: {
+				providerId: "claude",
+				capturedAtMs: 1_700_000_000_000,
+				fiveHour: { usedPercent: "not-a-number" },
+				weekly: { usedPercent: 27 },
+			},
+			codex: "garbage",
+		}),
+	});
+	await harness.fake.fireEvent("session_start", {}, harness.ctx);
+
+	const line = mountFooter(harness).render();
+	assert.doesNotMatch(line, /NaN/);
+	assert.match(line, /wk 27%/);
 });
 
 test("Codex rate-limit headers fill the same cache slots", async (t) => {
