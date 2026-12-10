@@ -1,3 +1,4 @@
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 
@@ -21,10 +22,12 @@ export type ImageReader = (resolvedPath: string) => { readonly bytes: Uint8Array
 
 const IMAGE_EXTENSION_RE = /\.(?:png|jpe?g|webp|gif)$/i;
 const PLACEHOLDER_RE = /\[pasted image (\d+)\]/g;
-const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+const MIN_IMAGE_BYTES = 12;
+const IMAGE_HEADER_BYTES = 16;
+export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
 export function detectImageMimeFromBytes(bytes: Uint8Array): SupportedImageMime | undefined {
-	if (bytes.length < 12) return undefined;
+	if (bytes.length < MIN_IMAGE_BYTES) return undefined;
 	if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
 		return "image/png";
 	}
@@ -54,6 +57,51 @@ export function detectImageMimeFromBytes(bytes: Uint8Array): SupportedImageMime 
 		return "image/webp";
 	}
 	return undefined;
+}
+
+/** Shared size gate: both the probe and the reader reject directories, runt files, and files over the cap. */
+function imageFileSize(resolvedPath: string): number | undefined {
+	try {
+		const stat = statSync(resolvedPath);
+		if (!stat.isFile() || stat.size < MIN_IMAGE_BYTES || stat.size > MAX_IMAGE_BYTES) return undefined;
+		return stat.size;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Reads a whole image file, or returns undefined when it is not a supported image of an acceptable size. */
+export function readImageFile(
+	resolvedPath: string,
+): { readonly bytes: Uint8Array; readonly mimeType: SupportedImageMime } | undefined {
+	if (imageFileSize(resolvedPath) === undefined) return undefined;
+	try {
+		const bytes = readFileSync(resolvedPath);
+		const mimeType = detectImageMimeFromBytes(bytes);
+		return mimeType ? { bytes, mimeType } : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Header-only probe for the paste path. Turning pasted text into a chip only needs the magic bytes, so this
+ * reads 16 bytes instead of loading a full screenshot (up to the size cap) just to name its mime type.
+ */
+export function probeImageFile(resolvedPath: string): SupportedImageMime | undefined {
+	if (imageFileSize(resolvedPath) === undefined) return undefined;
+	try {
+		const fd = openSync(resolvedPath, "r");
+		try {
+			const header = new Uint8Array(IMAGE_HEADER_BYTES);
+			const bytesRead = readSync(fd, header, 0, IMAGE_HEADER_BYTES, 0);
+			return detectImageMimeFromBytes(header.subarray(0, bytesRead));
+		} finally {
+			closeSync(fd);
+		}
+	} catch {
+		return undefined;
+	}
 }
 
 export function tokenizeShellPaths(input: string): string[] {

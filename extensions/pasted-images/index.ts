@@ -1,4 +1,3 @@
-import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import {
 	CustomEditor,
@@ -9,50 +8,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
 import {
-	detectImageMimeFromBytes,
 	PastedImageRegistry,
+	probeImageFile,
 	processBracketedPasteChunk,
+	readImageFile,
 	type BracketedPasteBufferState,
-	type ImageProbe,
-	type ImageReader,
 } from "./images.ts";
-
-const MAX_PROBE_BYTES = 16;
-const MAX_IMAGE_FILE_BYTES = 25 * 1024 * 1024;
-
-const probeDiskImage: ImageProbe = (resolvedPath) => {
-	try {
-		const stat = statSync(resolvedPath);
-		if (!stat.isFile() || stat.size < 12 || stat.size > MAX_IMAGE_FILE_BYTES) {
-			return undefined;
-		}
-		const fd = openSync(resolvedPath, "r");
-		try {
-			const header = new Uint8Array(MAX_PROBE_BYTES);
-			const bytesRead = readSync(fd, header, 0, MAX_PROBE_BYTES, 0);
-			return detectImageMimeFromBytes(header.subarray(0, bytesRead));
-		} finally {
-			closeSync(fd);
-		}
-	} catch {
-		return undefined;
-	}
-};
-
-const readDiskImage: ImageReader = (resolvedPath) => {
-	try {
-		const stat = statSync(resolvedPath);
-		if (!stat.isFile() || stat.size < 12 || stat.size > MAX_IMAGE_FILE_BYTES) {
-			return undefined;
-		}
-		const bytes = readFileSync(resolvedPath);
-		const mimeType = detectImageMimeFromBytes(bytes);
-		if (!mimeType) return undefined;
-		return { bytes, mimeType };
-	} catch {
-		return undefined;
-	}
-};
+import { interceptSubmit } from "./submit-intercept.ts";
 
 class PastedImageChipEditor extends CustomEditor {
 	private readonly pasteState: BracketedPasteBufferState = { inPaste: false, buffer: "" };
@@ -78,26 +40,11 @@ class PastedImageChipEditor extends CustomEditor {
 		this.getCwd = getCwd;
 		this.onModelCommand = onModelCommand;
 
-		let delegateSubmit: ((text: string) => void) | undefined;
-		Object.defineProperty(this, "onSubmit", {
-			configurable: true,
-			enumerable: true,
-			get: (): ((text: string) => void) | undefined => {
-				if (!delegateSubmit) return undefined;
-				return (text: string) => {
-					const trimmed = text.trim();
-					if (trimmed === "/model" || trimmed.startsWith("/model ")) {
-						const query = trimmed.startsWith("/model ") ? trimmed.slice(7).trim() : undefined;
-						if (this.onModelCommand(query)) {
-							return;
-						}
-					}
-					delegateSubmit?.(text);
-				};
-			},
-			set: (fn: ((text: string) => void) | undefined) => {
-				delegateSubmit = fn;
-			},
+		interceptSubmit(this, (text) => {
+			const trimmed = text.trim();
+			if (trimmed !== "/model" && !trimmed.startsWith("/model ")) return false;
+			const query = trimmed.startsWith("/model ") ? trimmed.slice(7).trim() : undefined;
+			return this.onModelCommand(query);
 		});
 	}
 
@@ -153,7 +100,7 @@ class PastedImageChipEditor extends CustomEditor {
 
 	override handleInput(data: string): void {
 		const { emit } = processBracketedPasteChunk(data, this.pasteState, (pastedContent) => {
-			const rewritten = this.registry.rewritePastedText(pastedContent, probeDiskImage, this.getCwd());
+			const rewritten = this.registry.rewritePastedText(pastedContent, probeImageFile, this.getCwd());
 			return rewritten.entries.length > 0 ? this.formatChipWithSpacing(rewritten.text) : pastedContent;
 		});
 		if (emit.length > 0) {
@@ -162,7 +109,7 @@ class PastedImageChipEditor extends CustomEditor {
 	}
 
 	override insertTextAtCursor(text: string): void {
-		const rewritten = this.registry.rewritePastedText(text, probeDiskImage, this.getCwd());
+		const rewritten = this.registry.rewritePastedText(text, probeImageFile, this.getCwd());
 		super.insertTextAtCursor(
 			rewritten.entries.length > 0 ? this.formatChipWithSpacing(rewritten.text) : text,
 		);
@@ -199,7 +146,7 @@ export default function pastedImageChipsExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.on("input", (event, ctx) => {
-		const resolved = registry.resolvePromptAttachments(event.text, readDiskImage, ctx.cwd);
+		const resolved = registry.resolvePromptAttachments(event.text, readImageFile, ctx.cwd);
 		if (resolved.images.length === 0 && resolved.text === event.text) {
 			return { action: "continue" };
 		}
