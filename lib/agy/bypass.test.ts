@@ -122,12 +122,12 @@ test("forwards SIGTERM to the real agy", { timeout: 20_000 }, async (t) => {
 	const agy = recordScript(
 		dir,
 		"agy-forward",
-		`process.stdout.write("ready\\n");
-process.on("SIGTERM", () => {
+		`process.on("SIGTERM", () => {
 	process.stdout.write("forwarded\\n");
 	process.exit(0);
 });
-setInterval(() => {}, 1_000);`,
+setInterval(() => {}, 1_000);
+process.stdout.write("ready\\n");`,
 	);
 	const child = spawn(process.execPath, [shim, "acp"], {
 		env: { ...baseEnv(home), PATH: bin, PI_AGY_REAL_BIN: agy },
