@@ -27,6 +27,12 @@ test("the launcher puts its bin on PATH and defaults agy to the wrapper", () => 
 	assert.equal(env.PI_AGY_BIN, "/opt/cfg/bin/agy-pi");
 });
 
+test("Claude Code gets 1h prompt caching unless the user already chose a TTL", () => {
+	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", {}).ENABLE_PROMPT_CACHING_1H, "1");
+	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", { ENABLE_PROMPT_CACHING_1H: "0" }).ENABLE_PROMPT_CACHING_1H, "0");
+	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", { FORCE_PROMPT_CACHING_5M: "1" }).ENABLE_PROMPT_CACHING_1H, undefined);
+});
+
 test("an explicit PI_AGY_BIN or an existing configured agyBin is never replaced, a stale one is", () => {
 	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", { PI_AGY_BIN: "/mine/agy" }).PI_AGY_BIN, "/mine/agy");
 
