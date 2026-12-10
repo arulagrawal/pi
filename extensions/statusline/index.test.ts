@@ -304,20 +304,3 @@ test("/usage reports both windows with reset timers once a snapshot exists", asy
 	assert.match(message, /resets in /);
 });
 
-test("/usage does not hit the network when Codex has no credentials", async (t) => {
-	const harness = setup(t, { model: { provider: "openai-codex", id: "gpt-6-2-codex", reasoning: true } });
-	const fetchCalls: string[] = [];
-	const originalFetch = globalThis.fetch;
-	globalThis.fetch = (async (input: unknown) => {
-		fetchCalls.push(String(input));
-		throw new Error("network disabled in tests");
-	}) as typeof fetch;
-	t.after(() => {
-		globalThis.fetch = originalFetch;
-	});
-
-	await harness.fake.fireCommand("usage", "", harness.ctx);
-
-	assert.deepEqual(fetchCalls, [], "no credentials means no usage poll");
-	assert.match(harness.holder.notifications.at(-1)!.message, /No Codex quota observation yet/);
-});

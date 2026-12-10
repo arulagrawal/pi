@@ -12,7 +12,6 @@ import {
 	normalizeQuotaProviderBucket,
 	parseAnthropicRateLimitHeaders,
 	parseCodexRateLimitHeaders,
-	parseCodexWhamUsagePayload,
 	parseQuotaCacheDoc,
 	type ProviderQuotaSnapshot,
 	type QuotaCacheDoc,
@@ -27,14 +26,7 @@ import {
 	type StatuslineStyler,
 } from "./format.ts";
 
-const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
-const CODEX_POLL_MIN_INTERVAL_MS = 60_000;
-
 const EMPTY_GIT: GitCompactStatus = { staged: false, dirty: false, ahead: 0, behind: 0 };
-
-type CodexPollState =
-	| { readonly kind: "idle"; readonly lastAttemptAt: number }
-	| { readonly kind: "inflight" };
 
 function queryGitStatus(
 	cwd: string,
@@ -93,7 +85,6 @@ export default function minimalStatuslineExtension(pi: ExtensionAPI): void {
 	let requestRender: (() => void) | undefined;
 	let currentCwd = process.cwd();
 	let currentBranch: string | undefined;
-	let codexPoll: CodexPollState = { kind: "idle", lastAttemptAt: 0 };
 
 	function storeQuota(kind: QuotaSourceKind, snapshot: ProviderQuotaSnapshot): void {
 		const prev = quotaByKind.get(kind);
@@ -106,41 +97,6 @@ export default function minimalStatuslineExtension(pi: ExtensionAPI): void {
 		quotaByKind.set(kind, merged);
 		writeQuotaCache(cachePath, quotaByKind);
 		requestRender?.();
-	}
-
-	async function maybePollCodexUsage(ctx: ExtensionContext, force = false): Promise<void> {
-		const bucket = normalizeQuotaProviderBucket(ctx.model?.provider);
-		if (bucket !== "codex" || !ctx.model) return;
-		const now = Date.now();
-		if (codexPoll.kind === "inflight") return;
-		if (!force && now - codexPoll.lastAttemptAt < CODEX_POLL_MIN_INTERVAL_MS) {
-			return;
-		}
-
-		const lastAttemptAt = now;
-		codexPoll = { kind: "inflight" };
-		try {
-			const auth = await ctx.modelRegistry.getApiKeyAndHeaders(ctx.model);
-			if (!auth.ok || !auth.apiKey) return;
-			const headers: Record<string, string> = {
-				Accept: "application/json",
-				Authorization: `Bearer ${auth.apiKey}`,
-				...(auth.headers ?? {}),
-			};
-			const response = await fetch(CODEX_USAGE_URL, {
-				method: "GET",
-				headers,
-				signal: AbortSignal.timeout(8_000),
-			});
-			if (!response.ok) return;
-			const payload: unknown = await response.json();
-			const parsed = parseCodexWhamUsagePayload(payload, Date.now());
-			if (parsed) storeQuota("codex", parsed);
-		} catch {
-			// Usage polling never interrupts coding turns.
-		} finally {
-			codexPoll = { kind: "idle", lastAttemptAt };
-		}
 	}
 
 	function refreshGit(): void {
@@ -250,10 +206,6 @@ export default function minimalStatuslineExtension(pi: ExtensionAPI): void {
 				return;
 			}
 
-			if (kind === "codex") {
-				await maybePollCodexUsage(ctx, true);
-			}
-
 			const snapshot = quotaByKind.get(kind);
 			if (!snapshot) {
 				const hint =
@@ -276,11 +228,9 @@ export default function minimalStatuslineExtension(pi: ExtensionAPI): void {
 
 	pi.on("session_start", (_event, ctx) => {
 		installFooter(ctx);
-		void maybePollCodexUsage(ctx);
 	});
 
-	pi.on("model_select", (_event, ctx) => {
-		void maybePollCodexUsage(ctx);
+	pi.on("model_select", () => {
 		requestRender?.();
 	});
 
