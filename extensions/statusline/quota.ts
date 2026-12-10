@@ -141,34 +141,6 @@ export function parseCodexRateLimitHeaders(
 	return makeSnapshot("codex", readCodexWindow("primary"), readCodexWindow("secondary"), nowMs);
 }
 
-export function parseCodexWhamUsagePayload(
-	payload: unknown,
-	nowMs: number,
-): ProviderQuotaSnapshot | undefined {
-	if (!isRecord(payload)) return undefined;
-	const rateLimit = isRecord(payload.rate_limit) ? payload.rate_limit : undefined;
-	if (!rateLimit) return undefined;
-
-	const parseWindowObj = (raw: unknown): QuotaWindow | undefined => {
-		if (!isRecord(raw)) return undefined;
-		return toQuotaWindow(
-			{
-				usedPercent: raw.used_percent,
-				resetsAt: raw.reset_at,
-				resetAfterSeconds: raw.reset_after_seconds,
-			},
-			nowMs,
-		);
-	};
-
-	return makeSnapshot(
-		"codex",
-		parseWindowObj(rateLimit.primary_window),
-		parseWindowObj(rateLimit.secondary_window),
-		nowMs,
-	);
-}
-
 function toCachedQuotaWindow(raw: unknown): QuotaWindow | undefined {
 	if (!isRecord(raw)) return undefined;
 	const usedPercent = parseFiniteNumber(raw.usedPercent);

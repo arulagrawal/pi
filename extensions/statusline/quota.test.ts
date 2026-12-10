@@ -5,7 +5,6 @@ import {
 	normalizeQuotaProviderBucket,
 	parseAnthropicRateLimitHeaders,
 	parseCodexRateLimitHeaders,
-	parseCodexWhamUsagePayload,
 	parseQuotaCacheDoc,
 	settleExpiredQuotaWindows,
 } from "./quota.ts";
@@ -38,7 +37,7 @@ test("parseAnthropicRateLimitHeaders extracts 5h and 7d utilization and reset ti
 	assert.equal(parsed.weekly!.resetsAt, 1_700_432_000);
 });
 
-test("parseCodexRateLimitHeaders and parseCodexWhamUsagePayload parse 5h and weekly windows", () => {
+test("parseCodexRateLimitHeaders parses 5h and weekly windows", () => {
 	const nowMs = 1_700_000_000_000;
 	const fromHeaders = parseCodexRateLimitHeaders(
 		{
@@ -53,19 +52,6 @@ test("parseCodexRateLimitHeaders and parseCodexWhamUsagePayload parse 5h and wee
 	assert.equal(fromHeaders.fiveHour?.usedPercent, 43);
 	assert.equal(fromHeaders.fiveHour?.resetsAt, 1_700_006_840);
 	assert.equal(fromHeaders.weekly?.usedPercent, 29);
-
-	const fromWham = parseCodexWhamUsagePayload(
-		{
-			rate_limit: {
-				primary_window: { used_percent: 18, reset_after_seconds: 3600 },
-				secondary_window: { used_percent: 61, reset_at: 1_700_400_000 },
-			},
-		},
-		nowMs,
-	);
-	assert.ok(fromWham);
-	assert.equal(fromWham.fiveHour?.usedPercent, 18);
-	assert.equal(fromWham.weekly?.usedPercent, 61);
 });
 
 test("formatResetDuration formats compact timers matching 2h24m, 4d23h, and 5d", () => {
