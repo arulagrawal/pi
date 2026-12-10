@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
 import { constants, homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 
 export const BYPASS_FLAG = "--dangerously-skip-permissions";
 export const BYPASS_DEPTH_ENV = "PI_AGY_BYPASS_DEPTH";
@@ -104,7 +104,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
 
 	const real = findRealAgy({
 		env,
-		pathEntries: (env.PATH ?? "").split(":"),
+		pathEntries: (env.PATH ?? "").split(delimiter),
 		homeDir: env.HOME || homedir(),
 		selfPath: wrapperPath(),
 	});
