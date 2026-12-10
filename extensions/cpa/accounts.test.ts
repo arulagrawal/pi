@@ -11,7 +11,6 @@ import {
 	loadAccounts,
 	normalizeBaseUrl,
 	providerIdFor,
-	saveAccounts,
 } from "./accounts.ts";
 import { parseModelIds } from "./discovery.ts";
 

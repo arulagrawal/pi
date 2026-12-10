@@ -19,7 +19,7 @@ test("every bundled dependency is a Pi package pinned to an exact version", () =
 
 test("settings template lists no package that the manifest already bundles", () => {
 	const bundled = new Set(bundledPackageNames(readJson("package.json")));
-	for (const entry of readJson("config/settings.json").packages as string[]) {
+	for (const entry of (readJson("config/settings.json").packages ?? []) as string[]) {
 		const name = npmPackageName(entry) ?? gitPackageName(entry);
 		assert.ok(name && !bundled.has(name), `${entry} is bundled through package.json`);
 	}

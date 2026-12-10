@@ -26,7 +26,6 @@ import {
 	filterProviderGroups,
 	formatContextWindow,
 	matchesSearchTokens,
-	modelHaystack,
 	modelsMatch,
 	providerHaystack,
 	type PickerView,
