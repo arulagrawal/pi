@@ -18,8 +18,11 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "test": "node --test \"extensions/**/*.test.ts\" \"lib/**/*.test.ts\" \"test/**/*.test.ts\"",
-    "check": "npm run typecheck && npm test"
+    "test": "node --test \"extensions/**/*.test.ts\" \"lib/**/*.test.ts\" \"patches/**/*.test.ts\" \"scripts/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "check": "npm run typecheck && npm test",
+    "postinstall": "node patches/runtime.ts node_modules/@earendil-works/pi-coding-agent",
+    "install:agent": "node scripts/install.ts",
+    "update": "node scripts/update.ts"
   },
   "dependencies": {
     "@leo-alvarenga/pi-todo-list": "0.8.1",

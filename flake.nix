@@ -44,6 +44,7 @@
           ./extensions
           ./lib
           ./patches
+          ./scripts
           ./test
         ];
       };
@@ -176,7 +177,7 @@
             chmod -R u+w work
             ln -s ${self.packages.${system}.node-modules}/lib/node_modules work/node_modules
             cd work
-            HOME="$TMPDIR" npm_config_cache="$TMPDIR/npm" node --test "extensions/**/*.test.ts" "lib/**/*.test.ts" "test/**/*.test.ts"
+            HOME="$TMPDIR" npm test
             touch "$out"
           '';
         }
