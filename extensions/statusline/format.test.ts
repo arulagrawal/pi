@@ -4,6 +4,7 @@ import {
 	formatCompactGit,
 	formatContextPercent,
 	formatMinimalStatusline,
+	formatQuotaWindows,
 	formatShortDir,
 	parseGitPorcelain,
 	resolveDisplayMode,
@@ -53,6 +54,24 @@ test("formatContextPercent maps thresholds cleanly", () => {
 	assert.deepEqual(formatContextPercent(42.4), { label: "42%", severity: "ok" });
 	assert.deepEqual(formatContextPercent(75), { label: "75%", severity: "warning" });
 	assert.deepEqual(formatContextPercent(92), { label: "92%", severity: "error" });
+});
+
+test("formatQuotaWindows rounds percentages, settles expired windows, and reports reset durations", () => {
+	const baseMs = 1_700_000_000_000;
+	const baseSec = baseMs / 1000;
+	const readings = formatQuotaWindows(
+		{
+			providerId: "claude",
+			capturedAtMs: baseMs,
+			fiveHour: { usedPercent: 32.4, resetsAt: baseSec + 2 * 3600 + 24 * 60 },
+			weekly: { usedPercent: 27.6, resetsAt: baseSec - 10 },
+		},
+		baseMs,
+	);
+	assert.deepEqual(readings, [
+		{ slot: "5h", usedPercent: 32, resetDuration: "2h24m" },
+		{ slot: "wk", usedPercent: 0 },
+	]);
 });
 
 test("formatMinimalStatusline renders compact single-line summary with optional 5h/wk quota", () => {

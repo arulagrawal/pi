@@ -9,17 +9,18 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import {
-	formatResetDuration,
 	normalizeQuotaProviderBucket,
 	parseAnthropicRateLimitHeaders,
 	parseCodexRateLimitHeaders,
 	parseCodexWhamUsagePayload,
-	settleExpiredQuotaWindows,
+	parseQuotaCacheDoc,
 	type ProviderQuotaSnapshot,
+	type QuotaCacheDoc,
 	type QuotaSourceKind,
 } from "./quota.ts";
 import {
 	formatMinimalStatusline,
+	formatQuotaWindows,
 	parseGitPorcelain,
 	resolveDisplayMode,
 	type GitCompactStatus,
@@ -29,10 +30,11 @@ import {
 const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const CODEX_POLL_MIN_INTERVAL_MS = 60_000;
 
-interface QuotaCacheDoc {
-	readonly claude?: ProviderQuotaSnapshot;
-	readonly codex?: ProviderQuotaSnapshot;
-}
+const EMPTY_GIT: GitCompactStatus = { staged: false, dirty: false, ahead: 0, behind: 0 };
+
+type CodexPollState =
+	| { readonly kind: "idle"; readonly lastAttemptAt: number }
+	| { readonly kind: "inflight" };
 
 function queryGitStatus(
 	cwd: string,
@@ -45,13 +47,7 @@ function queryGitStatus(
 		{ cwd, timeout: 1500, maxBuffer: 64 * 1024 },
 		(error, stdout) => {
 			if (error) {
-				onResult({
-					branch: fallbackBranch,
-					staged: false,
-					dirty: false,
-					ahead: 0,
-					behind: 0,
-				});
+				onResult({ ...EMPTY_GIT, branch: fallbackBranch });
 				return;
 			}
 			onResult(parseGitPorcelain(stdout, fallbackBranch));
@@ -63,9 +59,9 @@ function readQuotaCache(cachePath: string): Map<QuotaSourceKind, ProviderQuotaSn
 	const map = new Map<QuotaSourceKind, ProviderQuotaSnapshot>();
 	if (!existsSync(cachePath)) return map;
 	try {
-		const raw = JSON.parse(readFileSync(cachePath, "utf8")) as QuotaCacheDoc;
-		if (raw.claude) map.set("claude", raw.claude);
-		if (raw.codex) map.set("codex", raw.codex);
+		const doc = parseQuotaCacheDoc(JSON.parse(readFileSync(cachePath, "utf8")));
+		if (doc.claude) map.set("claude", doc.claude);
+		if (doc.codex) map.set("codex", doc.codex);
 	} catch {
 		// Ignore malformed cache file.
 	}
@@ -93,12 +89,11 @@ export default function minimalStatuslineExtension(pi: ExtensionAPI): void {
 	const cachePath = join(getAgentDir(), "cache", "quota-usage.json");
 	const quotaByKind = readQuotaCache(cachePath);
 
-	let cachedGit: GitCompactStatus = { staged: false, dirty: false, ahead: 0, behind: 0 };
+	let cachedGit: GitCompactStatus = EMPTY_GIT;
 	let requestRender: (() => void) | undefined;
 	let currentCwd = process.cwd();
 	let currentBranch: string | undefined;
-	let lastCodexPollAt = 0;
-	let codexPollInFlight = false;
+	let codexPoll: CodexPollState = { kind: "idle", lastAttemptAt: 0 };
 
 	function storeQuota(kind: QuotaSourceKind, snapshot: ProviderQuotaSnapshot): void {
 		const prev = quotaByKind.get(kind);
@@ -117,12 +112,13 @@ export default function minimalStatuslineExtension(pi: ExtensionAPI): void {
 		const bucket = normalizeQuotaProviderBucket(ctx.model?.provider);
 		if (bucket !== "codex" || !ctx.model) return;
 		const now = Date.now();
-		if (codexPollInFlight || (!force && now - lastCodexPollAt < CODEX_POLL_MIN_INTERVAL_MS)) {
+		if (codexPoll.kind === "inflight") return;
+		if (!force && now - codexPoll.lastAttemptAt < CODEX_POLL_MIN_INTERVAL_MS) {
 			return;
 		}
 
-		codexPollInFlight = true;
-		lastCodexPollAt = now;
+		const lastAttemptAt = now;
+		codexPoll = { kind: "inflight" };
 		try {
 			const auth = await ctx.modelRegistry.getApiKeyAndHeaders(ctx.model);
 			if (!auth.ok || !auth.apiKey) return;
@@ -143,7 +139,7 @@ export default function minimalStatuslineExtension(pi: ExtensionAPI): void {
 		} catch {
 			// Usage polling never interrupts coding turns.
 		} finally {
-			codexPollInFlight = false;
+			codexPoll = { kind: "idle", lastAttemptAt };
 		}
 	}
 
@@ -269,19 +265,10 @@ export default function minimalStatuslineExtension(pi: ExtensionAPI): void {
 			}
 
 			const now = Date.now();
-			const settled = settleExpiredQuotaWindows(snapshot, now);
 			const lines: string[] = [`Usage (${provider}):`];
-			if (settled.fiveHour) {
-				const reset = settled.fiveHour.resetsAt
-					? ` (resets in ${formatResetDuration(settled.fiveHour.resetsAt, now) ?? "now"})`
-					: "";
-				lines.push(`  5h: ${Math.round(settled.fiveHour.usedPercent)}% used${reset}`);
-			}
-			if (settled.weekly) {
-				const reset = settled.weekly.resetsAt
-					? ` (resets in ${formatResetDuration(settled.weekly.resetsAt, now) ?? "now"})`
-					: "";
-				lines.push(`  wk: ${Math.round(settled.weekly.usedPercent)}% used${reset}`);
+			for (const reading of formatQuotaWindows(snapshot, now)) {
+				const reset = reading.resetDuration ? ` (resets in ${reading.resetDuration})` : "";
+				lines.push(`  ${reading.slot}: ${reading.usedPercent}% used${reset}`);
 			}
 			ctx.ui.notify(lines.join("\n"), "info");
 		},

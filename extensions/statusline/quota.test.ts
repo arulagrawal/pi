@@ -6,6 +6,7 @@ import {
 	parseAnthropicRateLimitHeaders,
 	parseCodexRateLimitHeaders,
 	parseCodexWhamUsagePayload,
+	parseQuotaCacheDoc,
 	settleExpiredQuotaWindows,
 } from "./quota.ts";
 
@@ -92,4 +93,60 @@ test("settleExpiredQuotaWindows zeroes windows whose reset timestamp has passed"
 	assert.equal(settled.fiveHour?.usedPercent, 0);
 	assert.equal(settled.fiveHour?.resetsAt, undefined);
 	assert.equal(settled.weekly?.usedPercent, 27);
+});
+
+test("parseQuotaCacheDoc keeps well-formed cached snapshots intact", () => {
+	const doc = parseQuotaCacheDoc({
+		claude: {
+			providerId: "claude",
+			capturedAtMs: 1_700_000_000_000,
+			fiveHour: { usedPercent: 32, resetsAt: 1_700_008_640 },
+			weekly: { usedPercent: 27 },
+		},
+		codex: {
+			providerId: "codex",
+			capturedAtMs: 1_700_000_100_000,
+			weekly: { usedPercent: 41, resetsAt: 1_700_432_000 },
+		},
+	});
+	assert.deepEqual(doc, {
+		claude: {
+			providerId: "claude",
+			capturedAtMs: 1_700_000_000_000,
+			fiveHour: { usedPercent: 32, resetsAt: 1_700_008_640 },
+			weekly: { usedPercent: 27 },
+		},
+		codex: {
+			providerId: "codex",
+			capturedAtMs: 1_700_000_100_000,
+			weekly: { usedPercent: 41, resetsAt: 1_700_432_000 },
+		},
+	});
+});
+
+test("parseQuotaCacheDoc drops corrupt entries rather than producing NaN", () => {
+	assert.deepEqual(parseQuotaCacheDoc(null), {});
+	assert.deepEqual(parseQuotaCacheDoc("garbage"), {});
+	assert.deepEqual(parseQuotaCacheDoc([{ claude: {} }]), {});
+	assert.deepEqual(
+		parseQuotaCacheDoc({ claude: { providerId: "claude", capturedAtMs: 1 } }),
+		{},
+		"snapshots without any valid window are dropped",
+	);
+
+	const doc = parseQuotaCacheDoc({
+		claude: {
+			providerId: "claude",
+			capturedAtMs: 1_700_000_000_000,
+			fiveHour: { usedPercent: "not-a-number", resetsAt: 1_700_008_640 },
+			weekly: { usedPercent: 27, resetsAt: "bogus" },
+		},
+		codex: { providerId: 42, capturedAtMs: 1, fiveHour: { usedPercent: 5 } },
+	});
+	assert.equal(doc.codex, undefined, "entries with an invalid providerId are dropped");
+	assert.deepEqual(doc.claude, {
+		providerId: "claude",
+		capturedAtMs: 1_700_000_000_000,
+		weekly: { usedPercent: 27 },
+	});
 });
