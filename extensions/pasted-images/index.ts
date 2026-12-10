@@ -16,14 +16,19 @@ import {
 } from "./images.ts";
 import { interceptSubmit } from "./submit-intercept.ts";
 
+/** Two columns of padding leave room for the accent-colored `> ` prompt prefix. */
+const PADDING_X = 2;
+/** Below this width the editor has no room for the prompt padding, so it renders plain. */
+const MIN_PADDED_WIDTH = 7;
+/** The first line below the top border holds the prompt; every later line is continuation. */
+const FIRST_PROMPT_LINE = 1;
+
 class PastedImageChipEditor extends CustomEditor {
 	private readonly pasteState: BracketedPasteBufferState = { inPaste: false, buffer: "" };
 	private readonly registry: PastedImageRegistry;
 	private readonly getCwd: () => string;
 	private readonly uiTheme: Theme;
 	private readonly onModelCommand: (query?: string) => boolean;
-	private outerWidth = 0;
-	private lastBottomBorder = "";
 
 	constructor(
 		tui: TUI,
@@ -34,7 +39,7 @@ class PastedImageChipEditor extends CustomEditor {
 		getCwd: () => string,
 		onModelCommand: (query?: string) => boolean,
 	) {
-		super(tui, theme, keybindings);
+		super(tui, theme, keybindings, { paddingX: PADDING_X });
 		this.uiTheme = uiTheme;
 		this.registry = registry;
 		this.getCwd = getCwd;
@@ -48,43 +53,17 @@ class PastedImageChipEditor extends CustomEditor {
 		});
 	}
 
-	protected override renderTopBorder(width: number, hiddenLineCount: number): string {
-		return super.renderTopBorder(this.outerWidth > 0 ? this.outerWidth : width, hiddenLineCount);
-	}
-
-	protected override renderBottomBorder(width: number, hiddenLineCount: number): string {
-		const rendered = super.renderBottomBorder(
-			this.outerWidth > 0 ? this.outerWidth : width,
-			hiddenLineCount,
-		);
-		this.lastBottomBorder = rendered;
-		return rendered;
-	}
-
 	override render(width: number): string[] {
-		if (width <= 6) {
-			this.outerWidth = 0;
-			return super.render(width);
-		}
-		this.outerWidth = width;
-		this.lastBottomBorder = "";
-		const lines = super.render(width - 2);
-		this.outerWidth = 0;
-		if (lines.length < 3) return lines;
+		// The host also applies its own editor padding, so restate ours on every render.
+		const paddingX = width >= MIN_PADDED_WIDTH ? PADDING_X : 0;
+		this.setPaddingX(paddingX);
+		const lines = super.render(width);
+		if (paddingX === 0) return lines;
 
-		const bottomIdx = this.lastBottomBorder ? lines.lastIndexOf(this.lastBottomBorder) : lines.length - 1;
-		const effectiveBottomIdx = bottomIdx > 0 ? bottomIdx : lines.length - 1;
-		const promptPrefix = this.uiTheme.fg("accent", "> ");
-		const indentPrefix = "  ";
-
-		const out: string[] = [lines[0]!];
-		for (let i = 1; i < effectiveBottomIdx; i++) {
-			out.push(`${i === 1 ? promptPrefix : indentPrefix}${lines[i]}`);
-		}
-		out.push(lines[effectiveBottomIdx]!);
-		for (let i = effectiveBottomIdx + 1; i < lines.length; i++) {
-			out.push(`${indentPrefix}${lines[i]}`);
-		}
+		const first = lines[FIRST_PROMPT_LINE];
+		if (first === undefined || !first.startsWith("  ")) return lines;
+		const out = [...lines];
+		out[FIRST_PROMPT_LINE] = `${this.uiTheme.fg("accent", "> ")}${first.slice(PADDING_X)}`;
 		return out;
 	}
 

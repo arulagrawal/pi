@@ -1,4 +1,4 @@
-import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
 import {
 	BOUNDARY_KEY,
@@ -16,65 +16,22 @@ import {
 	type QueueCounts,
 } from "./delivery.ts";
 
-const IDLE_POLL_MS = 20;
-const IDLE_TIMEOUT_MS = 10_000;
-
-function sleep(ms: number): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function pendingTotal(counts: QueueCounts): number {
 	return counts.queued + counts.boundary;
 }
 
 /**
- * Deliver the editor's text now, after stopping whatever the model is doing.
- *
- * Aborting returns any message pi had queued into the editor, so the editor
- * holds "queued messages, then whatever was being typed". Sending that text in
- * one new turn is what makes both a queued message and a freshly typed one
- * reach the model immediately.
+ * A Ctrl+Q interrupt send is pending from the abort until the agent settles.
+ * The abort returns queued messages to the editor, so the flush there sends
+ * the editor text, typed and queued alike, as one interrupted turn.
  */
-async function sendNow(
-	pi: ExtensionAPI,
-	ctx: ExtensionContext,
-	counts: QueueCounts,
-): Promise<{ counts: QueueCounts; interrupted: boolean; sent: boolean }> {
-	const typed = ctx.ui.getEditorText().trim();
-
-	if (ctx.isIdle()) {
-		if (!typed) {
-			ctx.ui.notify("Nothing to send", "info");
-			return { counts, interrupted: false, sent: false };
-		}
-		ctx.ui.setEditorText("");
-		pi.sendUserMessage(typed, { expandPromptTemplates: true });
-		return { counts, interrupted: false, sent: true };
-	}
-
-	if (!typed && pendingTotal(counts) === 0) {
-		ctx.ui.notify("Nothing to send now", "info");
-		return { counts, interrupted: false, sent: false };
-	}
-
-	ctx.abort();
-	const deadline = Date.now() + IDLE_TIMEOUT_MS;
-	while (!ctx.isIdle() && Date.now() < deadline) await sleep(IDLE_POLL_MS);
-
-	const pending = ctx.ui.getEditorText().trim();
-	if (!pending) {
-		ctx.ui.notify("Nothing to send now", "info");
-		return { counts: EMPTY_COUNTS, interrupted: true, sent: false };
-	}
-
-	ctx.ui.setEditorText("");
-	const text = withImmediatePrefix(pending);
-	pi.sendUserMessage(text, { expandPromptTemplates: true });
-	return { counts: EMPTY_COUNTS, interrupted: true, sent: true };
-}
+type InterruptSend =
+	| { readonly status: "idle" }
+	| { readonly status: "awaiting-settle" };
 
 export default function messageDeliveryExtension(pi: ExtensionAPI): void {
 	let counts: QueueCounts = EMPTY_COUNTS;
+	let interruptSend: InterruptSend = { status: "idle" };
 
 	pi.on("input", async (event, ctx) => {
 		const route = routeStreamingInput(event);
@@ -93,12 +50,27 @@ export default function messageDeliveryExtension(pi: ExtensionAPI): void {
 
 	pi.registerShortcut(Key.ctrl("q"), {
 		description: `Send the typed or queued message now, interrupting the model (${SEND_NOW_KEY}); Enter waits for the turn, ${BOUNDARY_KEY} goes to the next step`,
-		handler: async (ctx) => {
-			const result = await sendNow(pi, ctx, counts);
-			counts = result.counts;
-			if (result.sent) {
-				ctx.ui.notify(result.interrupted ? "Interrupted the model and sent now" : "Sent", "info");
+		handler: (ctx) => {
+			const typed = ctx.ui.getEditorText().trim();
+
+			if (ctx.isIdle()) {
+				if (!typed) {
+					ctx.ui.notify("Nothing to send", "info");
+					return;
+				}
+				ctx.ui.setEditorText("");
+				pi.sendUserMessage(typed, { expandPromptTemplates: true });
+				ctx.ui.notify("Sent", "info");
+				return;
 			}
+
+			if (!typed && pendingTotal(counts) === 0) {
+				ctx.ui.notify("Nothing to send now", "info");
+				return;
+			}
+
+			interruptSend = { status: "awaiting-settle" };
+			ctx.abort();
 		},
 	});
 
@@ -109,12 +81,24 @@ export default function messageDeliveryExtension(pi: ExtensionAPI): void {
 		counts = countDelivery(counts);
 	});
 
-	pi.on("agent_settled", async () => {
+	pi.on("agent_settled", async (_event, ctx) => {
 		counts = EMPTY_COUNTS;
+		if (interruptSend.status !== "awaiting-settle") return;
+		interruptSend = { status: "idle" };
+
+		const pending = ctx.ui.getEditorText().trim();
+		if (!pending) {
+			ctx.ui.notify("Nothing to send now", "info");
+			return;
+		}
+		ctx.ui.setEditorText("");
+		pi.sendUserMessage(withImmediatePrefix(pending), { expandPromptTemplates: true });
+		ctx.ui.notify("Interrupted the model and sent now", "info");
 	});
 
 	pi.on("session_start", async () => {
 		counts = EMPTY_COUNTS;
+		interruptSend = { status: "idle" };
 	});
 
 	pi.on("before_agent_start", async (event) => {
