@@ -5,6 +5,7 @@ import {
 	buildPotetoPromptBlock,
 	formatModeStatusText,
 	isPlanModeEnabledInEntries,
+	isPstackSkillReadPath,
 	nextCycleMode,
 	pstackSkillsRoot,
 	selectPlanBackend,
@@ -73,4 +74,13 @@ test("buildPotetoPromptBlock omits routing paths when no skill is installed", ()
 
 	assert.doesNotMatch(block, /Routed pstack skills/);
 	assert.doesNotMatch(block, /SKILL\.md$/m);
+});
+
+test("isPstackSkillReadPath matches poteto-mode and sibling pstack SKILL.md files only", () => {
+	const skillPath = "/tmp/pstack/skills/poteto-mode/SKILL.md";
+	assert.equal(isPstackSkillReadPath("/tmp/pstack/skills/poteto-mode/SKILL.md", skillPath), true);
+	assert.equal(isPstackSkillReadPath("/tmp/pstack/skills/swarm/SKILL.md", skillPath), true);
+	assert.equal(isPstackSkillReadPath("/tmp/pstack/skills/poteto-mode/playbooks/bug-fix.md", skillPath), false);
+	assert.equal(isPstackSkillReadPath("/tmp/other/SKILL.md", skillPath), false);
+	assert.equal(isPstackSkillReadPath("/tmp/pstack/skills/poteto-mode/SKILL.md", undefined), false);
 });

@@ -290,8 +290,8 @@ test("before_agent_start falls back to the generic sentence when no skill is ins
 	};
 
 	assert.match(injected.message.content, /\[POTETO MODE ACTIVE\]/);
-	assert.match(injected.message.content, /read its poteto-mode SKILL\.md and playbooks on demand/);
-	assert.doesNotMatch(injected.message.content, /is installed at \//);
+	assert.match(injected.message.content, /read its poteto-mode SKILL\.md/);
+	assert.doesNotMatch(injected.message.content, /Before editing files.*\/SKILL\.md/);
 	assert.doesNotMatch(injected.message.content, /Routed pstack skills/);
 });
 
@@ -407,5 +407,81 @@ test("the pstack session hook follows poteto mode", async (t) => {
 	await fake.fireCommand("mode", "poteto", ctx);
 	await fake.fireCommand("mode", "normal", ctx);
 
-	assert.deepEqual(payloads, [{ enabled: false }, { enabled: true }, { enabled: false }]);
+	assert.deepEqual(payloads, [
+		{ enabled: false },
+		{ enabled: true, force: true },
+		{ enabled: false },
+	]);
+});
+
+test("poteto mode blocks edit, write, and agent until a pstack SKILL.md is read", async (t) => {
+	const { fake, ctx } = await startInMode(t, "poteto");
+
+	for (const toolName of ["edit", "write", "agent"]) {
+		const res = (await fake.fireEvent("tool_call", { toolName, input: {} }, ctx))[0] as
+			| { block?: boolean; reason?: string }
+			| undefined;
+		assert.equal(res?.block, true, `${toolName} should be blocked before skill read`);
+		assert.ok(res?.reason?.includes(POTETO_SKILL.sourceInfo.path));
+	}
+
+	// Non-gated tools (read, bash) are allowed before the skill read.
+	assert.deepEqual(
+		await fake.fireEvent("tool_call", { toolName: "bash", input: { command: "npm test" } }, ctx),
+		[undefined],
+	);
+	assert.deepEqual(
+		await fake.fireEvent("tool_call", { toolName: "read", input: { path: "/tmp/app.ts" } }, ctx),
+		[undefined],
+	);
+
+	// Reading an unrelated file does not unlock the gate.
+	const stillBlocked = (await fake.fireEvent("tool_call", { toolName: "edit", input: {} }, ctx))[0] as {
+		block?: boolean;
+	};
+	assert.equal(stillBlocked?.block, true);
+
+	// Reading poteto-mode/SKILL.md unlocks edit, write, and agent.
+	await fake.fireEvent("tool_call", { toolName: "read", input: { path: POTETO_SKILL.sourceInfo.path } }, ctx);
+	for (const toolName of ["edit", "write", "agent"]) {
+		assert.deepEqual(await fake.fireEvent("tool_call", { toolName, input: {} }, ctx), [undefined]);
+	}
+});
+
+test("reading a routed pstack skill unlocks the poteto mode gate", async (t) => {
+	const { fake, ctx } = await startInMode(t, "poteto");
+
+	await fake.fireEvent(
+		"tool_call",
+		{ toolName: "read", input: { path: join(SKILLS_ROOT, "swarm", "SKILL.md") } },
+		ctx,
+	);
+	assert.deepEqual(await fake.fireEvent("tool_call", { toolName: "agent", input: {} }, ctx), [undefined]);
+});
+
+test("normal mode never blocks edits when no skill was read", async (t) => {
+	const { fake, ctx } = setup(t);
+	await fake.fireEvent("session_start", {}, ctx);
+
+	assert.deepEqual(await fake.fireEvent("tool_call", { toolName: "edit", input: {} }, ctx), [undefined]);
+});
+
+test("resuming a poteto session that already read SKILL.md does not re-block edits", async (t) => {
+	const { fake, ctx } = setup(t, {
+		potetoFlag: true,
+		branch: [
+			{
+				type: "message",
+				message: {
+					role: "assistant",
+					content: [
+						{ type: "toolCall", name: "read", arguments: { path: POTETO_SKILL.sourceInfo.path } },
+					],
+				},
+			},
+		],
+	});
+	await fake.fireEvent("session_start", {}, ctx);
+
+	assert.deepEqual(await fake.fireEvent("tool_call", { toolName: "edit", input: {} }, ctx), [undefined]);
 });

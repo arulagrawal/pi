@@ -12,6 +12,7 @@ import {
 	buildPotetoPromptBlock,
 	formatModeStatusText,
 	isPlanModeEnabledInEntries,
+	isPstackSkillReadPath,
 	nextCycleMode,
 	selectPlanBackend,
 	type CycleMode,
@@ -37,6 +38,31 @@ function findPotetoSkillPath(pi: ExtensionAPI): string | undefined {
 		?.sourceInfo.path;
 }
 
+const POTETO_GATED_TOOLS = new Set(["edit", "write", "agent"]);
+
+/** True if any message on the session branch already called `read` on a pstack SKILL.md. */
+function hasSkillReadInEntries(entries: readonly unknown[], skillPath: string | undefined): boolean {
+	if (!skillPath) return false;
+	for (const entry of entries) {
+		if (typeof entry !== "object" || entry === null) continue;
+		const message = (entry as { type?: string; message?: { role?: string; content?: unknown } }).message;
+		if (!message || message.role !== "assistant" || !Array.isArray(message.content)) continue;
+		for (const part of message.content) {
+			if (typeof part !== "object" || part === null) continue;
+			const call = part as { type?: string; name?: string; arguments?: { path?: unknown } };
+			if (
+				call.type === "toolCall" &&
+				call.name === "read" &&
+				typeof call.arguments?.path === "string" &&
+				isPstackSkillReadPath(call.arguments.path, skillPath)
+			) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 type LocalPlanState =
 	| { readonly kind: "none" }
 	| { readonly kind: "agy-active" }
@@ -48,6 +74,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	let activeMode: AgentMode = "normal";
 	let planOverlay: LocalPlanState = { kind: "none" };
 	let pstackSkillPath: string | undefined;
+	let skillReadInSession = false;
 
 	pi.registerFlag("poteto", {
 		description: "Start in poteto mode (pstack skills and routing)",
@@ -58,7 +85,10 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	function syncStatus(ctx: ExtensionContext): void {
 		const displayed: CycleMode = planOverlay.kind !== "none" ? "plan" : activeMode;
 		ctx.ui.setStatus(MODE_STATUS_KEY, formatModeStatusText(displayed));
-		pi.events.emit(PSTACK_SESSION_HOOK_EVENT, { enabled: activeMode === "poteto" });
+		pi.events.emit(
+			PSTACK_SESSION_HOOK_EVENT,
+			activeMode === "poteto" ? { enabled: true, force: true } : { enabled: false },
+		);
 	}
 
 	function persistMode(): void {
@@ -264,6 +294,24 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		}
 	});
 
+	pi.on("tool_call", (event) => {
+		if (!pstackSkillPath) return;
+		if (event.toolName === "read") {
+			const path = (event.input as { path?: unknown }).path;
+			if (typeof path === "string" && isPstackSkillReadPath(path, pstackSkillPath)) {
+				skillReadInSession = true;
+			}
+			return;
+		}
+		if (activeMode !== "poteto" || skillReadInSession) return;
+		if (POTETO_GATED_TOOLS.has(event.toolName)) {
+			return {
+				block: true,
+				reason: `Poteto mode requires reading ${pstackSkillPath} (or the matching routed skill's SKILL.md) before calling ${event.toolName}. Read it now, then continue.`,
+			};
+		}
+	});
+
 	pi.on("before_agent_start", async (event) => {
 		if (event.messageType !== "user") return;
 		if (activeMode !== "poteto") return;
@@ -281,14 +329,17 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		pstackSkillPath = findPotetoSkillPath(pi);
 		const flaggedMode: AgentMode = pi.getFlag("poteto") === true ? "poteto" : "normal";
 		let entryMode: AgentMode | undefined;
+		const entries = ctx.sessionManager.getEntries();
 
-		for (const entry of ctx.sessionManager.getEntries()) {
+		for (const entry of entries) {
 			const record = entry as { type?: string; customType?: string; data?: Partial<ModeEntryData> };
 			if (record.type === "custom" && record.customType === MODE_ENTRY_TYPE && record.data?.mode) {
 				const parsed = parseAgentMode(record.data.mode);
 				if (parsed) entryMode = parsed;
 			}
 		}
+
+		skillReadInSession = hasSkillReadInEntries(ctx.sessionManager.getBranch(), pstackSkillPath);
 
 		// A new session has no mode entry yet, so reuse the mode the user last selected.
 		const storedMode = event.reason === "new" ? readSessionDefaults(defaultsPath).mode : undefined;

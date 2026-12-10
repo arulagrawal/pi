@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import type { AgentMode } from "../../lib/agent-mode.ts";
 
 export type CycleMode = "normal" | "plan" | "poteto";
@@ -48,6 +48,16 @@ export function pstackSkillsRoot(skillPath: string): string {
 	return dirname(dirname(skillPath));
 }
 
+/** True when a read path targets poteto-mode/SKILL.md or any sibling pstack skill's SKILL.md. */
+export function isPstackSkillReadPath(readPath: string, skillPath: string | undefined): boolean {
+	if (!skillPath) return false;
+	const target = resolve(readPath);
+	if (target === resolve(skillPath)) return true;
+	if (basename(target) !== "SKILL.md") return false;
+	const rel = relative(resolve(pstackSkillsRoot(skillPath)), target);
+	return rel.length > 0 && !rel.startsWith("..") && !rel.startsWith("/");
+}
+
 const ROUTED_SKILLS: readonly (readonly [name: string, trigger: string])[] = [
 	["arena", "competing candidates for one-way-door work"],
 	["architect", "two sketches before a cross-boundary change"],
@@ -71,8 +81,8 @@ function buildSkillRoutingLines(skillPath: string): readonly string[] {
 
 export function buildPotetoPromptBlock(skillPath?: string): string {
 	const skillPointer = skillPath
-		? `The full pstack poteto-mode skill is installed at ${skillPath}. Read it and any referenced playbooks or principle skills on demand when a task triggers them.`
-		: "When the pstack skill repository (github.com/arulagrawal/pstack) is installed, read its poteto-mode SKILL.md and playbooks on demand.";
+		? `Before editing files, spawning agents, or answering a skill-routed request, read ${skillPath} (or the matching routed skill's SKILL.md below) first. Open your first reply with the user's goal, chosen tier (Tier 1-3), and the skill or playbook you read.`
+		: "When the pstack skill repository (github.com/arulagrawal/pstack) is installed, read its poteto-mode SKILL.md (or the matching routed skill) before editing files or spawning agents, and open your first reply with the goal and chosen tier (Tier 1-3).";
 
 	return ["[POTETO MODE ACTIVE]", skillPointer, ...(skillPath ? ["", ...buildSkillRoutingLines(skillPath)] : [])].join("\n");
 }
