@@ -6,7 +6,7 @@ import {
 	hydrateAgentDir,
 	resolveTargetAgentDir,
 	shouldSkipHydration,
-} from "../src/nix-hydrate.ts";
+} from "../lib/nix-hydrate.ts";
 
 const argv = process.argv.slice(2);
 const sepIndex = argv.indexOf("--");
