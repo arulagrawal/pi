@@ -34,8 +34,20 @@ const KEY = {
 	down: "\x1b[B",
 	right: "\x1b[C",
 	left: "\x1b[D",
+	pageUp: "\x1b[5~",
+	pageDown: "\x1b[6~",
 	ctrlC: "\x03",
+	ctrlN: "\x0e",
+	ctrlP: "\x10",
 	ctrlS: "\x13",
+} as const;
+
+// Pi's default selection bindings, supplied to the fake keybindings the picker reads.
+const SELECT_BINDINGS = {
+	"tui.select.up": [KEY.up],
+	"tui.select.down": [KEY.down],
+	"tui.select.pageUp": [KEY.pageUp],
+	"tui.select.pageDown": [KEY.pageDown],
 } as const;
 
 const DISPLAY_NAMES = {
@@ -63,7 +75,14 @@ function withAgentDir(t: test.TestContext): string {
 	return dir;
 }
 
-function setup(t: test.TestContext, options: { models?: readonly FakeModel[]; active?: FakeModel } = {}) {
+function setup(
+	t: test.TestContext,
+	options: {
+		models?: readonly FakeModel[];
+		active?: FakeModel;
+		scopedModels?: readonly { readonly model: FakeModel; readonly thinkingLevel?: string }[];
+	} = {},
+) {
 	const agentDir = withAgentDir(t);
 	const fake = createFakePi();
 	extension.default(fake.api);
@@ -71,6 +90,7 @@ function setup(t: test.TestContext, options: { models?: readonly FakeModel[]; ac
 		cwd: "/home/arul/repos/pi",
 		model: options.active ?? { provider: "claude-bridge", id: "claude-sonnet-5-5" },
 		models: options.models ?? MODELS,
+		scopedModels: options.scopedModels,
 		providerDisplayNames: DISPLAY_NAMES,
 	});
 	return { fake, agentDir, holder, ctx: holder.ctx, theme: createFakeTheme() };
@@ -79,7 +99,10 @@ function setup(t: test.TestContext, options: { models?: readonly FakeModel[]; ac
 async function mountPicker(
 	holder: ReturnType<typeof createFakeCtx>,
 	theme: Theme,
-	columns = 100,
+	options: {
+		columns?: number;
+		bindings?: Readonly<Record<string, readonly string[]>>;
+	} = {},
 ): Promise<MountedPicker> {
 	const call = holder.customCalls[holder.customCalls.length - 1];
 	assert.ok(call, "picker must request a custom UI component");
@@ -88,8 +111,13 @@ async function mountPicker(
 		latest = outcome;
 		call.resolve(outcome);
 	};
-	const tui = createFakeTui(columns);
-	const component = call.factory(tui, theme, createFakeKeybindings(), done);
+	const tui = createFakeTui(options.columns ?? 100);
+	const component = call.factory(
+		tui,
+		theme,
+		createFakeKeybindings(options.bindings ?? SELECT_BINDINGS),
+		done,
+	);
 	return {
 		component,
 		done,
@@ -201,6 +229,30 @@ test("the default picker view lists providers and hides superseded versions", as
 	await promise;
 });
 
+test("a scoped session lists only its scoped models", async (t) => {
+	const { fake, ctx, holder, theme } = setup(t, {
+		scopedModels: [
+			{ model: MODELS[0], thinkingLevel: "high" },
+			{ model: MODELS[3] },
+		],
+	});
+	const promise = fake.fireCommand("models", "", ctx);
+	const picker = await mountPicker(holder, theme);
+
+	const view = rendered(picker);
+	assert.match(view, /Claude ✓\s+1 model/);
+	assert.match(view, /Antigravity\s+1 model/);
+	assert.doesNotMatch(view, /Codex/, "providers outside the scope must be hidden");
+
+	picker.component.handleInput(KEY.enter);
+	const submenu = rendered(picker);
+	assert.match(submenu, /claude-sonnet-5-5/);
+	assert.doesNotMatch(submenu, /claude-opus-5-5/, "models outside the scope must be hidden");
+
+	picker.component.handleInput(KEY.ctrlC);
+	await promise;
+});
+
 test("--all reveals superseded versions", async (t) => {
 	const { fake, ctx, holder, theme } = setup(t);
 	const promise = fake.fireCommand("models", "claude --all", ctx);
@@ -230,6 +282,61 @@ test("Enter opens a provider submenu, Down moves the cursor, Enter selects the c
 	assert.equal(fake.setModelCalls.length, 1);
 	assert.equal((fake.setModelCalls[0] as { id: string }).id, second);
 	assert.equal(holder.notifications.at(-1)?.message, `Model: claude-bridge/${second}`);
+});
+
+test("rebound selection keys replace the default navigation keys", async (t) => {
+	const { fake, ctx, holder, theme } = setup(t, { active: { provider: "claude-bridge", id: "claude-opus-5-5" } });
+	const promise = fake.fireCommand("models", "claude", ctx);
+	const picker = await mountPicker(holder, theme, {
+		bindings: { ...SELECT_BINDINGS, "tui.select.down": ["j"], "tui.select.up": ["k"] },
+	});
+
+	const first = selectedModelId(picker);
+	picker.component.handleInput(KEY.down);
+	assert.equal(selectedModelId(picker), first, "the default down key stops moving once rebound");
+
+	picker.component.handleInput("j");
+	const second = selectedModelId(picker);
+	assert.notEqual(second, first, "the rebound down key must move the cursor");
+
+	picker.component.handleInput("k");
+	assert.equal(selectedModelId(picker), first, "the rebound up key must move the cursor back");
+
+	picker.component.handleInput(KEY.ctrlC);
+	await promise;
+});
+
+test("PageUp/PageDown move a window and ctrl+p/ctrl+n stay fixed aliases", async (t) => {
+	const many = [
+		{ provider: "claude-bridge", id: "claude-family-00" },
+		{ provider: "claude-bridge", id: "claude-family-01" },
+		{ provider: "claude-bridge", id: "claude-family-02" },
+		{ provider: "claude-bridge", id: "claude-family-03" },
+		{ provider: "claude-bridge", id: "claude-family-04" },
+		{ provider: "claude-bridge", id: "claude-family-05" },
+		{ provider: "claude-bridge", id: "claude-family-06" },
+		{ provider: "claude-bridge", id: "claude-family-07" },
+		{ provider: "claude-bridge", id: "claude-family-08" },
+		{ provider: "claude-bridge", id: "claude-family-09" },
+		{ provider: "claude-bridge", id: "claude-family-10" },
+		{ provider: "claude-bridge", id: "claude-family-11" },
+	] as const;
+	const { fake, ctx, holder, theme } = setup(t, { models: many });
+	const promise = fake.fireCommand("models", "claude --all", ctx);
+	const picker = await mountPicker(holder, theme);
+
+	assert.match(rendered(picker), /\(1\/12\)/);
+	picker.component.handleInput(KEY.pageDown);
+	assert.match(rendered(picker), /\(11\/12\)/, "PageDown must move a full window");
+	picker.component.handleInput(KEY.pageUp);
+	assert.match(rendered(picker), /\(1\/12\)/, "PageUp must move a full window back");
+	picker.component.handleInput(KEY.ctrlN);
+	assert.match(rendered(picker), /\(2\/12\)/, "ctrl+n must remain a down alias");
+	picker.component.handleInput(KEY.ctrlP);
+	assert.match(rendered(picker), /\(1\/12\)/, "ctrl+p must remain an up alias");
+
+	picker.component.handleInput(KEY.ctrlC);
+	await promise;
 });
 
 test("Ctrl+S persists the selection as the default model", async (t) => {
