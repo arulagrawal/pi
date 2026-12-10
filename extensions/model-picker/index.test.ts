@@ -3,7 +3,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createFakeCtx, createFakePi, createFakeTheme, createFakeTui } from "../../test/support/fake-pi.ts";
+import {
+	createFakeCtx,
+	createFakeKeybindings,
+	createFakePi,
+	createFakeTheme,
+	createFakeTui,
+	type FakeModel,
+} from "../../test/support/fake-pi.ts";
+import type { Theme } from "@earendil-works/pi-coding-agent";
 
 import * as extension from "./index.ts";
 const { initTheme } = await import("@earendil-works/pi-coding-agent");
@@ -37,7 +45,7 @@ const DISPLAY_NAMES = {
 };
 
 interface MountedPicker {
-	readonly component: { handleInput(data: string): void; render(width: number): string[] };
+	readonly component: { handleInput(data: string): void; render(width: number): readonly string[] };
 	readonly done: (outcome: unknown) => void;
 	readonly outcome: () => unknown;
 	readonly notify: () => string[];
@@ -55,10 +63,10 @@ function withAgentDir(t: test.TestContext): string {
 	return dir;
 }
 
-function setup(t: test.TestContext, options: { models?: readonly any[]; active?: any } = {}) {
+function setup(t: test.TestContext, options: { models?: readonly FakeModel[]; active?: FakeModel } = {}) {
 	const agentDir = withAgentDir(t);
 	const fake = createFakePi();
-	(extension.default as (pi: unknown) => void)(fake.api);
+	extension.default(fake.api);
 	const holder = createFakeCtx({
 		cwd: "/home/arul/repos/pi",
 		model: options.active ?? { provider: "claude-bridge", id: "claude-sonnet-5-5" },
@@ -70,7 +78,7 @@ function setup(t: test.TestContext, options: { models?: readonly any[]; active?:
 
 async function mountPicker(
 	holder: ReturnType<typeof createFakeCtx>,
-	theme: any,
+	theme: Theme,
 	columns = 100,
 ): Promise<MountedPicker> {
 	const call = holder.customCalls[holder.customCalls.length - 1];
@@ -81,7 +89,7 @@ async function mountPicker(
 		call.resolve(outcome);
 	};
 	const tui = createFakeTui(columns);
-	const component = call.factory(tui, theme, {}, done);
+	const component = call.factory(tui, theme, createFakeKeybindings(), done);
 	return {
 		component,
 		done,
@@ -391,6 +399,6 @@ function seedSettings(agentDir: string, value: Record<string, unknown>): void {
 	writeFileSync(join(agentDir, "settings.json"), `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
 
-function readSettings(agentDir: string): Record<string, any> {
-	return JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")) as Record<string, any>;
+function readSettings(agentDir: string): Record<string, unknown> {
+	return JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")) as Record<string, unknown>;
 }

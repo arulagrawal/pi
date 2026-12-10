@@ -3,9 +3,24 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createFakeCtx, createFakePi, createFakeTheme, createFakeTui } from "../../test/support/fake-pi.ts";
+import type { ImageContent } from "@earendil-works/pi-ai";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { EditorComponent } from "@earendil-works/pi-tui";
+import {
+	createFakeCtx,
+	createFakeKeybindings,
+	createFakePi,
+	createFakeTheme,
+	createFakeTui,
+} from "../../test/support/fake-pi.ts";
 
 import * as extension from "./index.ts";
+
+interface ModelPickerPayload {
+	readonly query?: string;
+	readonly ctx?: ExtensionContext;
+	handled: boolean;
+}
 
 const PNG_BYTES = Buffer.concat([
 	Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -23,15 +38,14 @@ function setup(t: test.TestContext, options: { hasUI?: boolean; cwd?: string } =
 	writeFileSync(textPath, "not an image");
 
 	const fake = createFakePi();
-	(extension.default as (pi: unknown) => void)(fake.api);
+	extension.default(fake.api);
 	const holder = createFakeCtx({ cwd: options.cwd ?? dir, hasUI: options.hasUI ?? true });
 	return { fake, holder, ctx: holder.ctx, dir, imagePath, textPath };
 }
 
-function mountEditor(holder: ReturnType<typeof createFakeCtx>): any {
+function mountEditor(holder: ReturnType<typeof createFakeCtx>): EditorComponent {
 	assert.equal(holder.editorCalls.length, 1, "extension must install exactly one editor component");
-	const keybindings = new Proxy({}, { get: () => () => false });
-	return holder.editorCalls[0]!(createFakeTui(100), createFakeTheme(), keybindings);
+	return holder.editorCalls[0]!(createFakeTui(100), createFakeTheme(), createFakeKeybindings());
 }
 
 test("no editor is installed without a UI", async (t) => {
@@ -54,13 +68,13 @@ test("an absolute image path becomes a chip plus an image attachment", async (t)
 	const result = await fake.fireEvent("input", { text: `look at ${imagePath}`, images: [] }, ctx);
 
 	assert.equal(result.length, 1);
-	const transformed = result[0] as { action: string; text: string; images: any[] };
+	const transformed = result[0] as { action: string; text: string; images: ImageContent[] };
 	assert.equal(transformed.action, "transform");
 	assert.equal(transformed.text, "look at [pasted image 1]");
 	assert.equal(transformed.images.length, 1);
-	assert.equal(transformed.images[0].type, "image");
-	assert.equal(transformed.images[0].mimeType, "image/png");
-	assert.equal(transformed.images[0].data, PNG_BYTES.toString("base64"));
+	assert.equal(transformed.images[0]!.type, "image");
+	assert.equal(transformed.images[0]!.mimeType, "image/png");
+	assert.equal(transformed.images[0]!.data, PNG_BYTES.toString("base64"));
 });
 
 test("non-image text passes through untouched", async (t) => {
@@ -87,7 +101,7 @@ test("a relative image path is resolved against the session cwd", async (t) => {
 
 	const result = await fake.fireEvent("input", { text: "./shot.png", images: [] }, ctx);
 
-	const transformed = result[0] as { action: string; text: string; images: any[] };
+	const transformed = result[0] as { action: string; text: string; images: ImageContent[] };
 	assert.equal(transformed.action, "transform");
 	assert.equal(transformed.text, "[pasted image 1]");
 	assert.equal(transformed.images.length, 1);
@@ -99,11 +113,11 @@ test("pasting the same image twice reuses its chip number and attaches it once",
 
 	const first = (await fake.fireEvent("input", { text: imagePath, images: [] }, ctx))[0] as {
 		text: string;
-		images: any[];
+		images: ImageContent[];
 	};
 	const second = (await fake.fireEvent("input", { text: imagePath, images: [] }, ctx))[0] as {
 		text: string;
-		images: any[];
+		images: ImageContent[];
 	};
 
 	assert.equal(first.text, "[pasted image 1]");
@@ -121,7 +135,7 @@ test("existing prompt images are preserved alongside pasted chips", async (t) =>
 		"input",
 		{ text: imagePath, images: [existing] },
 		ctx,
-	))[0] as { images: any[] };
+	))[0] as { images: ImageContent[] };
 
 	assert.equal(result.images.length, 2);
 	assert.deepEqual(result.images[0], existing);
@@ -148,17 +162,19 @@ test("/model submissions are forwarded to the picker event and swallowed when ha
 	const delivered: string[] = [];
 	editor.onSubmit = (text: string) => delivered.push(text);
 
-	const payloads: any[] = [];
-	fake.api.events.on("arul:open-model-picker", (payload: any) => {
-		payloads.push(payload);
-		payload.handled = true;
+	const payloads: ModelPickerPayload[] = [];
+	fake.api.events.on("arul:open-model-picker", (payload: unknown) => {
+		// The extension's own event channel carries this payload; the shared bus types it as unknown.
+		const pickerPayload = payload as ModelPickerPayload;
+		payloads.push(pickerPayload);
+		pickerPayload.handled = true;
 	});
 
 	editor.onSubmit("/model claude");
 
 	assert.equal(payloads.length, 1);
-	assert.equal(payloads[0].query, "claude");
-	assert.equal(payloads[0].ctx, ctx);
+	assert.equal(payloads[0]!.query, "claude");
+	assert.equal(payloads[0]!.ctx, ctx);
 	assert.deepEqual(delivered, [], "a handled /model must not reach the normal submit path");
 });
 
@@ -183,10 +199,12 @@ test("text that merely starts with /model is not intercepted", async (t) => {
 	const delivered: string[] = [];
 	editor.onSubmit = (text: string) => delivered.push(text);
 
-	const payloads: any[] = [];
-	fake.api.events.on("arul:open-model-picker", (payload: any) => {
-		payloads.push(payload);
-		payload.handled = true;
+	const payloads: ModelPickerPayload[] = [];
+	fake.api.events.on("arul:open-model-picker", (payload: unknown) => {
+		// The extension's own event channel carries this payload; the shared bus types it as unknown.
+		const pickerPayload = payload as ModelPickerPayload;
+		payloads.push(pickerPayload);
+		pickerPayload.handled = true;
 	});
 
 	editor.onSubmit("/modeling session");

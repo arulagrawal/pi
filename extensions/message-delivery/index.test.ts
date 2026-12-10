@@ -19,7 +19,7 @@ import * as extension from "./index.ts";
 
 function setup(options: { editorText?: string; idle?: boolean } = {}) {
 	const fake = createFakePi();
-	(extension.default as (pi: unknown) => void)(fake.api);
+	extension.default(fake.api);
 	const holder = createFakeCtx(options);
 	return { fake, holder, ctx: holder.ctx };
 }

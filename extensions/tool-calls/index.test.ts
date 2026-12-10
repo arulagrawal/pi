@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ExtensionContext, Theme, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { createFakePi, createFakeTheme } from "../../test/support/fake-pi.ts";
 
 import * as extension from "./index.ts";
@@ -27,31 +28,38 @@ function renderContext(overrides: Partial<RenderContext> = {}): RenderContext {
 	};
 }
 
-function setup(nextFallback?: Record<string, unknown>) {
+interface RenderedRenderer {
+	renderShell: string;
+	renderCall: (args: unknown, theme: Theme, context: RenderContext) => Renderable;
+	renderResult: (
+		result: unknown,
+		options: { expanded: boolean },
+		theme: Theme,
+		context: RenderContext,
+	) => Renderable;
+}
+
+interface Renderable {
+	render(width: number): readonly string[];
+}
+
+function setup(nextFallback?: Partial<ToolRenderers>) {
 	const fake = createFakePi();
-	(extension.default as (pi: unknown) => void)(fake.api);
+	extension.default(fake.api);
 	assert.equal(fake.toolRenderers.length, 1, "extension must register exactly one tool renderer");
 
 	const build = (toolName: string) =>
-		fake.toolRenderers[0]!(toolName, () => nextFallback) as {
-			renderShell: string;
-			renderCall: (args: unknown, theme: any, context: RenderContext) => { render(width: number): string[] };
-			renderResult: (
-				result: unknown,
-				options: { expanded: boolean },
-				theme: any,
-				context: RenderContext,
-			) => { render(width: number): string[] };
-		};
+		// The renderers read more context than the test stub provides; assertions only cover the stub's fields.
+		fake.toolRenderers[0]!(toolName, () => nextFallback) as unknown as RenderedRenderer;
 
 	return { fake, build, theme: createFakeTheme() };
 }
 
-function linesOf(component: { render(width: number): string[] }, width = 120): string[] {
+function linesOf(component: Renderable, width = 120): string[] {
 	return component.render(width).map((line) => line.trimEnd());
 }
 
-function textOf(component: { render(width: number): string[] }): string {
+function textOf(component: Renderable): string {
 	return linesOf(component).join("\n");
 }
 
@@ -128,7 +136,7 @@ test("collapsed error results show only the first line, truncated to 120 charact
 test("agy_run keeps its live progress renderer when collapsed", () => {
 	const { build, theme } = setup({
 		renderShell: "self",
-		renderResult: () => ({ render: () => ["Agy step completed"] }),
+		renderResult: () => ({ render: () => ["Agy step completed"], invalidate() {} }),
 	});
 	const result = build("agy_run").renderResult(
 		{ content: [{ type: "text", text: "Agy step completed" }] },
@@ -166,7 +174,7 @@ test("expanded results delegate to the previous renderer when one exists", () =>
 	const { build, theme } = setup({
 		renderResult: (...args: unknown[]) => {
 			fallbackCalls.push(args);
-			return { render: () => ["fallback output"] };
+			return { render: () => ["fallback output"], invalidate() {} };
 		},
 	});
 	const renderers = build("bash");
@@ -231,7 +239,12 @@ function toolResultEntry(toolCallId: string): Record<string, unknown> {
 
 async function resumedSession(id: string, entries: readonly unknown[]) {
 	const context = setup();
-	await context.fake.fireEvent("session_start", { reason: "resume" }, { sessionManager: sessionStub(id, entries) });
+	// A stub session manager is deliberate: the renderers only read the branch and its ids.
+	await context.fake.fireEvent(
+		"session_start",
+		{ reason: "resume" },
+		{ sessionManager: sessionStub(id, entries) } as unknown as ExtensionContext,
+	);
 	return context;
 }
 

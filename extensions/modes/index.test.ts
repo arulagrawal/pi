@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { readSessionDefaults, sessionDefaultsPath } from "../../lib/session-defaults.ts";
-import { createFakeCtx, createFakePi } from "../../test/support/fake-pi.ts";
+import { createFakeCtx, createFakePi, type FakeModel } from "../../test/support/fake-pi.ts";
 
 import * as extension from "./index.ts";
 
@@ -14,14 +15,14 @@ const AGY_MODEL = { provider: "antigravity", id: "gemini-4-neon", reasoning: tru
 const SKILLS_ROOT = "/skills/pstack";
 const POTETO_SKILL = {
 	name: "skill:poteto-mode",
-	source: "skill",
+	source: "skill" as const,
 	sourceInfo: { path: join(SKILLS_ROOT, "poteto-mode", "SKILL.md") },
 };
 
 function setup(
 	t: test.TestContext,
 	options: {
-		model?: any;
+		model?: FakeModel;
 		potetoFlag?: boolean;
 		thinkingLevel?: string;
 		sessionEntries?: readonly unknown[];
@@ -44,7 +45,7 @@ function setup(
 		flags: options.potetoFlag ? { poteto: true } : {},
 		slashCommands: options.withSkill === false ? [] : [POTETO_SKILL],
 	});
-	(extension.default as (pi: unknown) => void)(fake.api);
+	extension.default(fake.api);
 	const holder = createFakeCtx({
 		cwd: "/home/arul/repos/pi",
 		hasUI: options.hasUI ?? true,
@@ -59,7 +60,11 @@ function modeStatus(holder: ReturnType<typeof createFakeCtx>): string | undefine
 	return holder.statuses.get("mode");
 }
 
-async function startInMode(t: test.TestContext, mode: "normal" | "poteto", options: { model?: any } = {}) {
+async function startInMode(
+	t: test.TestContext,
+	mode: "normal" | "poteto",
+	options: { model?: FakeModel } = {},
+) {
 	const harness = setup(t, {
 		...options,
 		sessionEntries: [{ type: "custom", customType: "poteto-mode", data: { mode } }],
@@ -242,7 +247,7 @@ test("outside poteto mode the context event strips earlier poteto prompt blocks"
 			],
 		},
 		ctx,
-	))[0] as { messages: any[] };
+	))[0] as { messages: readonly { content: unknown }[] };
 
 	const contents = result.messages.map((message) => message.content);
 	assert.deepEqual(contents, ["keep me", [{ type: "text", text: "keep array" }], "assistant text"]);
@@ -342,12 +347,16 @@ test("session_shutdown leaves the antigravity config alone outside agy plan mode
  */
 function rebindForNewSession(flags: Record<string, unknown> = {}) {
 	const replacement = createFakePi({ flags });
-	(extension.default as (pi: unknown) => void)(replacement.api);
+	extension.default(replacement.api);
 	const holder = createFakeCtx({ cwd: "/home/arul/repos/pi", model: CLAUDE_MODEL });
 	return { fake: replacement, holder };
 }
 
-async function fireNewSessionStart(fake: ReturnType<typeof createFakePi>, ctx: any, reason = "new") {
+async function fireNewSessionStart(
+	fake: ReturnType<typeof createFakePi>,
+	ctx: ExtensionContext,
+	reason = "new",
+) {
 	await fake.fireEvent("session_start", { type: "session_start", reason }, ctx);
 }
 

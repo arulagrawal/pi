@@ -7,7 +7,7 @@ const CLAUDE_MODEL = { provider: "claude-bridge", id: "claude-sonnet-5-5", reaso
 
 function setup(options: { hasUI?: boolean; selectAnswers?: readonly (string | undefined)[] } = {}) {
 	const fake = createFakePi({ thinkingLevel: "medium" });
-	(extension.default as (pi: unknown) => void)(fake.api);
+	extension.default(fake.api);
 	const holder = createFakeCtx({ hasUI: options.hasUI ?? true, model: CLAUDE_MODEL, selectAnswers: options.selectAnswers });
 	return { fake, holder, ctx: holder.ctx };
 }
