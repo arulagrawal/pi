@@ -14,6 +14,7 @@ export interface ProviderMeta {
 	readonly displayName: string;
 	readonly aliases: readonly string[];
 	readonly order: number;
+	readonly familyRank: ReadonlyMap<string, number>;
 }
 
 export interface ProviderGroup<T extends PickerModelRef> {
@@ -21,7 +22,6 @@ export interface ProviderGroup<T extends PickerModelRef> {
 	readonly displayName: string;
 	readonly aliases: readonly string[];
 	readonly models: readonly T[];
-	readonly totalCount: number;
 	readonly hasActiveModel: boolean;
 }
 
@@ -44,18 +44,37 @@ const KNOWN_PROVIDERS: readonly ProviderMeta[] = [
 		displayName: "Claude",
 		aliases: ["claude", "anthropic", "claude-bridge"],
 		order: 0,
+		familyRank: new Map([
+			["claude-opus", 0],
+			["claude-sonnet", 1],
+			["claude-haiku", 2],
+			["claude-fable", 3],
+		]),
 	},
 	{
 		providerId: "antigravity",
 		displayName: "Antigravity",
 		aliases: ["antigravity", "agy", "gemini", "google"],
 		order: 1,
+		familyRank: new Map([
+			["gemini-neon", 0],
+			["gemini-hydrogen", 1],
+			["gemini-carbon", 2],
+			["claude-opus", 3],
+			["claude-sonnet", 4],
+		]),
 	},
 	{
 		providerId: "openai-codex",
 		displayName: "Codex",
 		aliases: ["codex", "openai", "gpt", "openai-codex"],
 		order: 2,
+		familyRank: new Map([
+			["gpt-sol", 0],
+			["gpt-astra", 1],
+			["gpt-terra", 2],
+			["gpt-luna", 3],
+		]),
 	},
 ];
 
@@ -63,49 +82,18 @@ const KNOWN_PROVIDER_MAP = new Map<string, ProviderMeta>(
 	KNOWN_PROVIDERS.map((entry) => [entry.providerId, entry]),
 );
 
-const CLAUDE_FAMILY_RANK = new Map<string, number>([
-	["claude-opus", 0],
-	["claude-sonnet", 1],
-	["claude-haiku", 2],
-	["claude-fable", 3],
-]);
-
-const ANTIGRAVITY_FAMILY_RANK = new Map<string, number>([
-	["gemini-neon", 0],
-	["gemini-hydrogen", 1],
-	["gemini-carbon", 2],
-	["claude-opus", 3],
-	["claude-sonnet", 4],
-]);
-
-const CODEX_FAMILY_RANK = new Map<string, number>([
-	["gpt-sol", 0],
-	["gpt-astra", 1],
-	["gpt-terra", 2],
-	["gpt-luna", 3],
-]);
-
-function getModelFamilyRank(providerId: string, familyKey: string): number {
-	const table =
-		providerId === "claude-bridge"
-			? CLAUDE_FAMILY_RANK
-			: providerId === "antigravity"
-				? ANTIGRAVITY_FAMILY_RANK
-				: providerId === "openai-codex"
-					? CODEX_FAMILY_RANK
-					: undefined;
-	return table?.get(familyKey) ?? 99;
-}
+const NO_FAMILY_RANK: ReadonlyMap<string, number> = new Map();
 
 export function sortProviderModels<T extends PickerModelRef>(
 	providerId: string,
 	models: readonly T[],
 ): T[] {
+	const familyRank = getProviderMeta(providerId).familyRank;
 	return [...models].sort((a, b) => {
 		const idA = parseModelVersionIdentity(a.id);
 		const idB = parseModelVersionIdentity(b.id);
-		const rankA = getModelFamilyRank(providerId, idA.familyKey);
-		const rankB = getModelFamilyRank(providerId, idB.familyKey);
+		const rankA = familyRank.get(idA.familyKey) ?? 99;
+		const rankB = familyRank.get(idB.familyKey) ?? 99;
 		if (rankA !== rankB) return rankA - rankB;
 
 		const verDiff = compareVersionTuples(idB.version, idA.version);
@@ -130,6 +118,7 @@ export function getProviderMeta(
 		displayName,
 		aliases: [providerId.toLowerCase(), displayName.toLowerCase()],
 		order: 100,
+		familyRank: NO_FAMILY_RANK,
 	};
 }
 
@@ -141,11 +130,6 @@ export function buildProviderGroups<T extends PickerModelRef>(
 		readonly getProviderDisplayName?: (providerId: string) => string;
 	},
 ): ProviderGroup<T>[] {
-	const totalByProvider = new Map<string, number>();
-	for (const model of allModels) {
-		totalByProvider.set(model.provider, (totalByProvider.get(model.provider) ?? 0) + 1);
-	}
-
 	const visibleModels = options?.showAll
 		? [...allModels]
 		: pruneLegacyModels(allModels, { keepActive: options?.activeModel });
@@ -166,7 +150,6 @@ export function buildProviderGroups<T extends PickerModelRef>(
 			displayName: meta.displayName,
 			aliases: meta.aliases,
 			models: sortProviderModels(providerId, models),
-			totalCount: totalByProvider.get(providerId) ?? models.length,
 			hasActiveModel: activeProvider === providerId.toLowerCase(),
 		});
 	}
@@ -179,6 +162,29 @@ export function buildProviderGroups<T extends PickerModelRef>(
 	});
 
 	return groups;
+}
+
+export function modelHaystack(model: { readonly id: string; readonly name?: string }): string {
+	return `${model.id} ${model.name ?? ""}`;
+}
+
+export function providerHaystack(group: {
+	readonly displayName: string;
+	readonly providerId: string;
+	readonly aliases: readonly string[];
+}): string {
+	return `${group.displayName} ${group.providerId} ${group.aliases.join(" ")}`;
+}
+
+export function modelsMatch(
+	a: { readonly provider: string; readonly id: string } | undefined,
+	b: { readonly provider: string; readonly id: string } | undefined,
+): boolean {
+	if (!a || !b) return false;
+	return (
+		a.provider.toLowerCase() === b.provider.toLowerCase() &&
+		a.id.toLowerCase() === b.id.toLowerCase()
+	);
 }
 
 export function matchesSearchTokens(haystack: string, query: string): boolean {
@@ -198,11 +204,8 @@ export function filterProviderGroups<T extends PickerModelRef>(
 ): ProviderGroup<T>[] {
 	if (!query.trim()) return [...groups];
 	return groups.filter((group) => {
-		const providerHaystack = `${group.displayName} ${group.providerId} ${group.aliases.join(" ")}`;
-		if (matchesSearchTokens(providerHaystack, query)) return true;
-		return group.models.some((model) =>
-			matchesSearchTokens(`${model.id} ${model.name ?? ""}`, query),
-		);
+		if (matchesSearchTokens(providerHaystack(group), query)) return true;
+		return group.models.some((model) => matchesSearchTokens(modelHaystack(model), query));
 	});
 }
 
@@ -211,9 +214,7 @@ export function filterModelsInGroup<T extends PickerModelRef>(
 	query: string,
 ): T[] {
 	if (!query.trim()) return [...group.models];
-	return group.models.filter((model) =>
-		matchesSearchTokens(`${model.id} ${model.name ?? ""}`, query),
-	);
+	return group.models.filter((model) => matchesSearchTokens(modelHaystack(model), query));
 }
 
 export function parseModelCommandArgs(rawArgs?: string): { readonly query: string; readonly showAll: boolean } {
@@ -309,7 +310,7 @@ export function resolveModelCommandIntent<T extends PickerModelRef>(
 
 	// 4. If query matches models in exactly one provider, jump into that provider with the query pre-filled.
 	const providersWithMatchingModels = groups.filter((group) =>
-		group.models.some((model) => matchesSearchTokens(`${model.id} ${model.name ?? ""}`, query)),
+		group.models.some((model) => matchesSearchTokens(modelHaystack(model), query)),
 	);
 	if (providersWithMatchingModels.length === 1) {
 		return {

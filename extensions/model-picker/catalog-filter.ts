@@ -128,8 +128,9 @@ export function pruneLegacyModels<T extends FilterableModel>(
 	models: readonly T[],
 	options?: PruneLegacyOptions,
 ): T[] {
-	const winnersByGroup = new Map<string, { readonly model: T; readonly identity: ModelVersionIdentity }>();
-	const unversionedWinners = new Map<string, { readonly model: T; readonly identity: ModelVersionIdentity }>();
+	// Unversioned models keep their own slot next to versioned models of the same family,
+	// so both survive pruning instead of competing on version tuples.
+	const winners = new Map<string, { readonly model: T; readonly identity: ModelVersionIdentity }>();
 
 	for (const model of models) {
 		const identity = parseModelVersionIdentity(model.id);
@@ -137,26 +138,17 @@ export function pruneLegacyModels<T extends FilterableModel>(
 			continue;
 		}
 		const providerKey = model.provider.toLowerCase();
+		const versionSlot = identity.version.length === 0 ? "unversioned" : "versioned";
+		const key = `${providerKey}\0${identity.familyKey}\0${versionSlot}`;
 
-		if (identity.version.length === 0) {
-			const key = `${providerKey}\0${identity.familyKey}`;
-			const current = unversionedWinners.get(key);
-			if (!current || compareCandidatePreference({ model, identity }, current) > 0) {
-				unversionedWinners.set(key, { model, identity });
-			}
-			continue;
-		}
-
-		const key = `${providerKey}\0${identity.familyKey}`;
-		const current = winnersByGroup.get(key);
+		const current = winners.get(key);
 		if (!current || compareCandidatePreference({ model, identity }, current) > 0) {
-			winnersByGroup.set(key, { model, identity });
+			winners.set(key, { model, identity });
 		}
 	}
 
 	const kept = new Set<T>();
-	for (const winner of winnersByGroup.values()) kept.add(winner.model);
-	for (const winner of unversionedWinners.values()) kept.add(winner.model);
+	for (const winner of winners.values()) kept.add(winner.model);
 
 	if (options?.keepActive) {
 		const activeProvider = options.keepActive.provider.toLowerCase();
