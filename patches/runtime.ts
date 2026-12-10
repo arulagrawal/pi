@@ -41,7 +41,7 @@ export function relabelQueuedMessages(source: string): string | undefined {
 	if (pending.length === 0) return undefined;
 	if (pending.length !== QUEUED_LABELS.length) {
 		throw new Error(
-			`Found only ${pending.length} of ${QUEUED_LABELS.length} queued-message labels; update scripts/patch-runtime.mjs for this pi version.`,
+			`Found only ${pending.length} of ${QUEUED_LABELS.length} queued-message labels; update patches/runtime.ts for this pi version.`,
 		);
 	}
 	let next = source;
@@ -84,7 +84,7 @@ function patchChunks(chunksDir: string, patch: Patch): string[] {
 	if (patched.length + alreadyPatched.length !== 1) {
 		throw new Error(
 			`Expected exactly one chunk with the ${patch.name} target, patched ${patched.length} (already patched ${alreadyPatched.length}). ` +
-				`Update scripts/patch-runtime.ts for this pi version, or reinstall pi if it carries a patch from an older version.`,
+				`Update patches/runtime.ts for this pi version, or reinstall pi if it carries a patch from an older version.`,
 		);
 	}
 	return patched;

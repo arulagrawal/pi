@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { collapseExtensionIssues, patchRuntime, relabelQueuedMessages } from "../scripts/patch-runtime.ts";
+import { collapseExtensionIssues, patchRuntime, relabelQueuedMessages } from "./runtime.ts";
 
 const block =
 	"this.loadedResourcesContainer.addChild(new ThemedText(()=>`${theme.fg(\"warning\",\"[Extension issues]\")}\n${warningLines()}`,0,0))";

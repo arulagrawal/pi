@@ -1,0 +1,87 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { hydrateAgentDir } from "./hydrate/index.ts";
+import { isJsonObject } from "./hydrate/settings.ts";
+
+const PI_CLI = join("node_modules", "@earendil-works", "pi-coding-agent", "dist", "bundle", "cli.js");
+
+function expandHome(path: string, home: string): string {
+	if (path === "~") return home;
+	return path.startsWith("~/") ? join(home, path.slice(2)) : path;
+}
+
+/** The agent directory Pi will use: `--agent-dir`, then `PI_CODING_AGENT_DIR`, then `~/.pi/agent`. */
+export function resolveAgentDir(
+	argv: readonly string[],
+	env: Readonly<Record<string, string | undefined>>,
+	home: string,
+): string {
+	let fromFlag: string | undefined;
+	for (let i = 0; i < argv.length; i += 1) {
+		const arg = argv[i];
+		if (arg === "--") break;
+		if (arg === "--agent-dir") {
+			fromFlag = argv[i + 1] ?? fromFlag;
+			i += 1;
+		} else if (arg?.startsWith("--agent-dir=")) {
+			fromFlag = arg.slice("--agent-dir=".length);
+		}
+	}
+	const raw = (fromFlag || env.PI_CODING_AGENT_DIR || "").trim();
+	return raw ? expandHome(raw, home) : join(home, ".pi", "agent");
+}
+
+/** Version and help output never touch the agent directory. */
+export function shouldSkipHydration(argv: readonly string[]): boolean {
+	const separator = argv.indexOf("--");
+	const own = separator === -1 ? argv : argv.slice(0, separator);
+	return own.some((arg) => ["--version", "-v", "--help", "-h"].includes(arg));
+}
+
+function configuredAgyBin(agentDir: string): string | undefined {
+	try {
+		const config: unknown = JSON.parse(readFileSync(join(agentDir, "antigravity.json"), "utf8"));
+		return isJsonObject(config) && typeof config.agyBin === "string" && config.agyBin.trim() ? config.agyBin : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Environment for the Pi process. `<root>/bin` joins PATH so agent profiles can name
+ * `pi-agy-review`, and the agy wrapper becomes the default agy unless the user chose another.
+ */
+export function launchEnvironment(
+	root: string,
+	agentDir: string,
+	env: Readonly<Record<string, string | undefined>>,
+): Record<string, string | undefined> {
+	const bin = join(root, "bin");
+	const next: Record<string, string | undefined> = {
+		...env,
+		PATH: [bin, env.PATH].filter(Boolean).join(delimiter),
+	};
+	if (!env.PI_AGY_BIN && !configuredAgyBin(agentDir)) next.PI_AGY_BIN = join(bin, "agy-pi");
+	return next;
+}
+
+/** Hydrates the agent directory from `root`, then runs the Pi that `root/node_modules` provides. */
+export async function launch(root: string, argv: readonly string[]): Promise<void> {
+	const agentDir = resolveAgentDir(argv, process.env, homedir());
+	if (!shouldSkipHydration(argv)) {
+		const { settingsSkippedReason } = hydrateAgentDir({ agentDir, root });
+		if (settingsSkippedReason) {
+			console.error(`Warning: kept ${join(agentDir, "settings.json")} untouched (${settingsSkippedReason}).`);
+		}
+	}
+
+	const cli = join(root, PI_CLI);
+	if (!existsSync(cli)) throw new Error(`Pi is not installed at ${cli}. Run \`npm ci\` in ${root}.`);
+	for (const [key, value] of Object.entries(launchEnvironment(root, agentDir, process.env))) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
+	await import(pathToFileURL(cli).href);
+}

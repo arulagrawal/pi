@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { test } from "node:test";
+import { launchEnvironment, resolveAgentDir, shouldSkipHydration } from "./launcher.ts";
+
+test("--agent-dir wins over PI_CODING_AGENT_DIR, which wins over the default", () => {
+	const home = "/home/tester";
+	assert.equal(resolveAgentDir([], {}, home), "/home/tester/.pi/agent");
+	assert.equal(resolveAgentDir([], { PI_CODING_AGENT_DIR: "~/custom-agent" }, home), "/home/tester/custom-agent");
+	assert.equal(
+		resolveAgentDir(["--agent-dir", "/tmp/a", "--agent-dir=~/b"], { PI_CODING_AGENT_DIR: "/ignored" }, home),
+		"/home/tester/b",
+	);
+	assert.equal(resolveAgentDir(["--", "--agent-dir", "/after-separator"], {}, home), "/home/tester/.pi/agent");
+});
+
+test("version and help skip hydration, other commands do not", () => {
+	for (const argv of [["--version"], ["-v"], ["install", "--help"]]) assert.equal(shouldSkipHydration(argv), true);
+	for (const argv of [["--", "--version"], ["list"], ["--list-models"], []]) assert.equal(shouldSkipHydration(argv), false);
+});
+
+test("the launcher puts its bin on PATH and defaults agy to the wrapper", () => {
+	const env = launchEnvironment("/opt/cfg", "/nonexistent-agent-dir", { PATH: "/usr/bin" });
+	assert.equal(env.PATH, `/opt/cfg/bin${delimiter}/usr/bin`);
+	assert.equal(env.PI_AGY_BIN, "/opt/cfg/bin/agy-pi");
+});
+
+test("an explicit PI_AGY_BIN or configured agyBin is never replaced", () => {
+	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", { PI_AGY_BIN: "/mine/agy" }).PI_AGY_BIN, "/mine/agy");
+
+	const agentDir = mkdtempSync(join(tmpdir(), "pi-launcher-"));
+	try {
+		mkdirSync(agentDir, { recursive: true });
+		writeFileSync(join(agentDir, "antigravity.json"), JSON.stringify({ agyBin: "/custom/agy" }));
+		assert.equal(launchEnvironment("/opt/cfg", agentDir, {}).PI_AGY_BIN, undefined);
+	} finally {
+		rmSync(agentDir, { recursive: true, force: true });
+	}
+});

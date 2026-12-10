@@ -36,17 +36,6 @@
     "git/github.com/arulagrawal/pstack/pi/skills"
   ],
   "packages": [
-    "npm:pi-antigravity-thin-client",
-    "npm:pi-agy-subagent@0.3.0",
-    "npm:pi-claude-bridge",
-    "npm:codex-plugin-pi",
-    "npm:pi-web-access",
-    "npm:pi-subagents",
-    "npm:@narumitw/pi-plan-mode",
-    "npm:pi-cached-compaction",
-    "npm:pi-ask-question-lite",
-    "npm:@leo-alvarenga/pi-todo-list",
-    "git:github.com/arulagrawal/pstack",
-    "git:github.com/arulagrawal/pi-cpa"
+    "git:github.com/arulagrawal/pstack"
   ]
 }
