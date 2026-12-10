@@ -6,3 +6,5 @@ dist/
 .env.local
 cpa.json
 auth.json
+result
+result-*
