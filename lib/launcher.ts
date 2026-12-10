@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -71,21 +72,39 @@ export function launchEnvironment(
 	return next;
 }
 
+/**
+ * Pi installs a missing package at startup but leaves an existing git checkout on its old
+ * commit when a pin moves, so a changed configuration needs one explicit reconcile.
+ */
+function reconcilePackages(cli: string, agentDir: string): void {
+	console.error("Configuration changed: updating Pi packages...");
+	const result = spawnSync(process.execPath, [cli, "--agent-dir", agentDir, "update", "--extensions"], {
+		stdio: ["ignore", "ignore", "inherit"],
+	});
+	if (result.status !== 0) {
+		console.error("Warning: could not update Pi packages (offline?). Run `pi update --extensions` later.");
+	}
+}
+
 /** Hydrates the agent directory from `root`, then runs the Pi that `root/node_modules` provides. */
 export async function launch(root: string, argv: readonly string[]): Promise<void> {
 	const agentDir = resolveAgentDir(argv, process.env, homedir());
+	const cli = join(root, PI_CLI);
+	if (!existsSync(cli)) throw new Error(`Pi is not installed at ${cli}. Run \`npm ci\` in ${root}.`);
+
+	let settingsUpdated = false;
 	if (!shouldSkipHydration(argv)) {
-		const { settingsSkippedReason } = hydrateAgentDir({ agentDir, root });
-		if (settingsSkippedReason) {
-			console.error(`Warning: kept ${join(agentDir, "settings.json")} untouched (${settingsSkippedReason}).`);
+		const result = hydrateAgentDir({ agentDir, root });
+		settingsUpdated = result.settingsUpdated;
+		if (result.settingsSkippedReason) {
+			console.error(`Warning: kept ${join(agentDir, "settings.json")} untouched (${result.settingsSkippedReason}).`);
 		}
 	}
 
-	const cli = join(root, PI_CLI);
-	if (!existsSync(cli)) throw new Error(`Pi is not installed at ${cli}. Run \`npm ci\` in ${root}.`);
 	for (const [key, value] of Object.entries(launchEnvironment(root, agentDir, process.env))) {
 		if (value === undefined) delete process.env[key];
 		else process.env[key] = value;
 	}
+	if (settingsUpdated) reconcilePackages(cli, agentDir);
 	await import(pathToFileURL(cli).href);
 }

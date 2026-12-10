@@ -8,7 +8,7 @@ This extension ships with [arulagrawal/pi](../../README.md). It used to live in 
 
 1. Run `/login`, choose **Sign in with an API key**, then choose **CPA**.
 2. Enter the CPA URL. Later logins default to the last URL you used.
-3. Enter the API key. The prompt is masked.
+3. Enter the API key. Pi 1.9's `/login` dialog does not mask it, even for built-in providers. `pi auth login` in a shell does.
 4. Enter an optional label. The label becomes the provider id (`cpa-<label>`). Without one, the id is `cpa-<6 hex chars of the key hash>`.
 
 Pi calls `GET <url>/v1/models` with the key. A rejected key or an unreachable server fails the login and saves nothing. A key that is already added fails with `That key is already added as <id>`, even against a different URL.

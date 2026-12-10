@@ -68,7 +68,7 @@ The footer looks like this:
 ● pi (main*) | claude-sonnet-5-5 (medium) NORMAL | 5h 32% (2h24m) · wk 27% (5d) · ctx 0%
 ```
 
-Quota comes from rate-limit response headers for `claude-bridge` and from response headers and `wham/usage` for `openai-codex`. `antigravity` exposes none over ACP.
+Quota comes from rate-limit response headers for `claude-bridge` and from `x-codex-*` response headers for `openai-codex`. `antigravity` exposes none over ACP.
 
 ### Third-party Pi packages
 
@@ -94,7 +94,7 @@ Files in `config/` are copied into the agent directory only while you have not e
 
 ### pstack
 
-[pstack](https://github.com/arulagrawal/pstack) is loaded as a Pi package pinned to one commit (`git:github.com/arulagrawal/pstack@<sha>` in the settings template). Its manifest provides both the skills and the Pi extension. Pi clones the pinned commit on first launch, so the first start needs network access, and `npm run update` moves the pin to pstack's current `HEAD`.
+[pstack](https://github.com/arulagrawal/pstack) is loaded as a Pi package pinned to one commit (`git:github.com/arulagrawal/pstack@<sha>` in the settings template). Its manifest provides both the skills and the Pi extension. Pi clones the pinned commit on first launch, so the first start needs network access. `npm run update` moves the pin to pstack's current `HEAD`. When the launcher changes your settings (a new pin, a new bundled package), it runs `pi update --extensions` once, because Pi leaves an existing git checkout on its old commit otherwise.
 
 What the extension adds, and how it fits this config:
 
