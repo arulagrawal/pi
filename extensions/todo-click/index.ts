@@ -4,6 +4,8 @@ import { findTodoState, formatTodoDetail, formatTodoRow, type Todo } from "./vie
 
 const WIDGET_KEY = "todos-click";
 const ORIGINAL_WIDGET_KEY = "todos";
+/** Rendered lines before the first todo: the title row. */
+const TITLE_ROWS = 1;
 
 function showDetail(ctx: ExtensionContext, todo: Todo, all: readonly Todo[]): void {
 	void ctx.ui.custom<void>(
@@ -23,7 +25,7 @@ function showDetail(ctx: ExtensionContext, todo: Todo, all: readonly Todo[]): vo
 	);
 }
 
-class TodoList implements Component {
+export class TodoList implements Component {
 	private readonly ctx: ExtensionContext;
 	private readonly theme: Theme;
 	private readonly todos: readonly Todo[];
@@ -41,9 +43,11 @@ class TodoList implements Component {
 	}
 
 	handleMouse(event: TuiMouseEvent) {
-		const todo = this.todos[event.y - 1];
-		if (!todo || event.type !== "click" || event.button !== "left") return undefined;
-		showDetail(this.ctx, todo, this.todos);
+		if (event.type !== "click" || event.button !== "left") return undefined;
+		// Rows follow the title row; the trailing blank row and any click outside the list are not a todo.
+		const index = event.y - TITLE_ROWS;
+		if (index < 0 || index >= this.todos.length) return undefined;
+		showDetail(this.ctx, this.todos[index]!, this.todos);
 		return { handled: true as const };
 	}
 

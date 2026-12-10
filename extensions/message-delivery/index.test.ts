@@ -165,7 +165,7 @@ test("ctrl+q sends the typed message when the model is idle", async () => {
 	assert.match(holder.notifications.at(-1)?.message ?? "", /Sent/);
 });
 
-test("ctrl+q interrupts the model and sends the queued text now", async () => {
+test("ctrl+q interrupts the model and sends the queued text once the abort settles", async () => {
 	const { fake, holder, ctx } = setup({ editorText: "hold on", idle: true });
 	await fake.fireEvent(
 		"input",
@@ -180,18 +180,54 @@ test("ctrl+q interrupts the model and sends the queued text now", async () => {
 	await fake.fireShortcut("ctrl+q", holder.ctx);
 
 	assert.equal(holder.editorState.aborts, 1);
+	assert.equal(fake.userMessages.length, 1, "the message waits for the abort to settle");
+
+	await fake.fireEvent("agent_settled", { type: "agent_settled", aborted: true }, ctx);
+
 	assert.equal(fake.userMessages.length, 2);
 	assert.equal(fake.userMessages[1]?.text, `${IMMEDIATE_PREFIX} hold on`);
 	assert.equal(holder.editorState.text, "");
 	assert.match(holder.notifications.at(-1)?.message ?? "", /Interrupted the model and sent now/);
 });
 
-test("ctrl+q sends a slash command without the interrupt prefix", async () => {
-	const { fake, holder } = setup({ editorText: "/compact", idle: false });
+test("a pending interrupt send survives until the agent settles", async () => {
+	const { fake, holder, ctx } = setup({ editorText: "keep me", idle: false });
 
 	await fake.fireShortcut("ctrl+q", holder.ctx);
-
 	assert.equal(holder.editorState.aborts, 1);
+	assert.equal(fake.userMessages.length, 0);
+
+	// Settling is the only trigger; the editor still holds the message and it is sent now.
+	await fake.fireEvent("agent_settled", { type: "agent_settled", aborted: true }, ctx);
+
+	assert.equal(fake.userMessages.length, 1);
+	assert.equal(fake.userMessages[0]?.text, `${IMMEDIATE_PREFIX} keep me`);
+	assert.equal(holder.editorState.text, "");
+	assert.match(holder.notifications.at(-1)?.message ?? "", /Interrupted the model and sent now/);
+});
+
+test("a new session clears a pending interrupt send", async () => {
+	const { fake, holder, ctx } = setup({ editorText: "dropped on purpose", idle: false });
+
+	await fake.fireShortcut("ctrl+q", holder.ctx);
+	assert.equal(holder.editorState.aborts, 1);
+
+	await fake.fireEvent("session_start", {}, ctx);
+	await fake.fireEvent("agent_settled", { type: "agent_settled", aborted: false }, ctx);
+
+	assert.equal(fake.userMessages.length, 0, "a new session must not revive the pending send");
+	assert.doesNotMatch(holder.notifications.at(-1)?.message ?? "", /Interrupted the model and sent now/);
+});
+
+test("ctrl+q sends a slash command without the interrupt prefix", async () => {
+	const { fake, holder, ctx } = setup({ editorText: "/compact", idle: false });
+
+	await fake.fireShortcut("ctrl+q", holder.ctx);
+	assert.equal(holder.editorState.aborts, 1);
+	assert.equal(fake.userMessages.length, 0);
+
+	await fake.fireEvent("agent_settled", { type: "agent_settled", aborted: true }, ctx);
+
 	assert.equal(fake.userMessages.length, 1);
 	assert.equal(fake.userMessages[0]?.text, "/compact");
 });
