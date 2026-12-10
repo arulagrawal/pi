@@ -3,7 +3,6 @@ import type { OAuthCredentials, OAuthLoginCallbacks } from "@earendil-works/pi-a
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
 	type Account,
-	addAccount,
 	displayName,
 	literalApiKey,
 	loadAccounts,
@@ -12,6 +11,7 @@ import {
 	removeAccount,
 	replaceModels,
 	saveAccounts,
+	validateAccountInput,
 } from "./accounts.ts";
 import { discoverModelIds } from "./discovery.ts";
 import { type KnownModels, loadKnownModels, toModelConfigs } from "./models.ts";
@@ -74,13 +74,12 @@ export default function (pi: ExtensionAPI) {
 			await callbacks.onPrompt({ message: "Label (optional, becomes the provider id)", allowEmpty: true })
 		).trim();
 
-		addAccount(accounts, { baseUrl, key, label, modelIds: [] });
-		callbacks.onProgress?.(`Discovering models at ${baseUrl}...`);
-		const modelIds = await discoverModelIds(baseUrl, key, callbacks.signal);
+		const validated = validateAccountInput(accounts, { baseUrl, key, label, modelIds: [] });
+		callbacks.onProgress?.(`Discovering models at ${validated.baseUrl}...`);
+		const modelIds = await discoverModelIds(validated.baseUrl, validated.key, callbacks.signal);
 
-		const next = addAccount(accounts, { baseUrl, key, label, modelIds });
-		commit(next);
-		const added = next.at(-1) as Account;
+		const added: Account = { ...validated, modelIds };
+		commit([...accounts, added]);
 		register(added);
 		callbacks.onProgress?.(`Added ${added.id}: ${modelIds.length} models.`);
 		return { access: ENTRY_PROVIDER, refresh: ENTRY_PROVIDER, expires: NEVER_EXPIRES };

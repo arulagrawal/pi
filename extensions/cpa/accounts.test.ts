@@ -1,7 +1,25 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { addAccount, literalApiKey, normalizeBaseUrl, providerIdFor } from "./accounts.ts";
+import { Worker } from "node:worker_threads";
+import {
+	type Account,
+	addAccount,
+	literalApiKey,
+	loadAccounts,
+	normalizeBaseUrl,
+	providerIdFor,
+	saveAccounts,
+} from "./accounts.ts";
 import { parseModelIds } from "./discovery.ts";
+
+function tempDir(t: test.TestContext): string {
+	const dir = mkdtempSync(join(tmpdir(), "pi-cpa-accounts-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	return dir;
+}
 
 test("normalizeBaseUrl strips trailing slash and /v1", () => {
 	assert.equal(normalizeBaseUrl("https://cpa.example.com/v1/"), "https://cpa.example.com");
@@ -33,4 +51,64 @@ test("addAccount rejects a reused label and accepts distinct keys", () => {
 test("parseModelIds dedupes and drops malformed entries", () => {
 	assert.deepEqual(parseModelIds({ data: [{ id: "a" }, { id: "a" }, { id: 3 }, {}] }), ["a"]);
 	assert.throws(() => parseModelIds({}), /data array/);
+});
+
+test("loadAccounts normalizes baseUrl and skips malformed entries with an indexed warning", (t) => {
+	const warn = t.mock.method(console, "warn", () => {});
+	const path = join(tempDir(t), "cpa-accounts.json");
+	writeFileSync(
+		path,
+		JSON.stringify({
+			accounts: [
+				{ id: "cpa-good", baseUrl: "https://good.example/v1/", key: "k1", modelIds: ["m"] },
+				{ id: "cpa-bad-url", baseUrl: "ftp://bad.example", key: "k2", modelIds: [] },
+				{ baseUrl: "https://missing-id.example", key: "k3" },
+			],
+		}),
+	);
+
+	const accounts = loadAccounts(path);
+
+	assert.deepEqual(accounts, [{ id: "cpa-good", baseUrl: "https://good.example", key: "k1", modelIds: ["m"] }]);
+	assert.equal(warn.mock.calls.length, 2);
+	assert.match(String(warn.mock.calls[0]?.arguments[0]), /index 1/);
+	assert.match(String(warn.mock.calls[1]?.arguments[0]), /index 2/);
+});
+
+test("overlapping saves never collide and leave one parseable file", async (t) => {
+	const dir = tempDir(t);
+	const path = join(dir, "cpa-accounts.json");
+	const moduleUrl = new URL("./accounts.ts", import.meta.url).href;
+	const source = `import { parentPort, workerData } from "node:worker_threads";
+import { saveAccounts } from ${JSON.stringify(moduleUrl)};
+for (let round = 0; round < 25; round++) saveAccounts(workerData.path, workerData.accounts);
+parentPort.postMessage("done");`;
+	const workerUrl = new URL(`data:text/javascript,${encodeURIComponent(source)}`);
+
+	const writers = [0, 1, 2, 3].map((index) => {
+		const account: Account = {
+			id: `cpa-${index}`,
+			baseUrl: "https://a.example",
+			key: `k${index}`,
+			modelIds: [],
+		};
+		return new Worker(workerUrl, { workerData: { path, accounts: [account] } });
+	});
+	t.after(() => Promise.all(writers.map((writer) => writer.terminate())));
+
+	const results = await Promise.all(
+		writers.map(
+			(writer) =>
+				new Promise<string>((resolve, reject) => {
+					writer.once("message", (message: string) => resolve(message));
+					writer.once("error", reject);
+				}),
+		),
+	);
+
+	assert.deepEqual(results, ["done", "done", "done", "done"]);
+	const parsed = JSON.parse(readFileSync(path, "utf8")) as { accounts: Account[] };
+	assert.equal(parsed.accounts.length, 1);
+	assert.match(parsed.accounts[0]!.id, /^cpa-\d$/);
+	assert.deepEqual(readdirSync(dir), ["cpa-accounts.json"], "temp files must not survive a save");
 });

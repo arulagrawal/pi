@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
 	detectImageMimeFromBytes,
 	normalizeCandidateImagePath,
 	PastedImageRegistry,
+	probeImageFile,
 	processBracketedPasteChunk,
+	readImageFile,
 	tokenizeShellPaths,
 	type BracketedPasteBufferState,
 } from "./images.ts";
@@ -86,6 +91,27 @@ test("resolvePromptAttachments attaches image bytes for placeholders and raw inl
 	assert.equal(resolved.images.length, 2);
 	assert.equal(resolved.images[0]?.mimeType, "image/png");
 	assert.equal(resolved.images[1]?.mimeType, "image/jpeg");
+});
+
+test("readImageFile and probeImageFile agree on disk images and reject non-images", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-image-files-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const pngPath = join(dir, "shot.png");
+	writeFileSync(pngPath, PNG_HEADER);
+
+	const loaded = readImageFile(pngPath);
+	assert.equal(loaded?.mimeType, "image/png");
+	assert.deepEqual(Array.from(loaded?.bytes ?? []), Array.from(PNG_HEADER));
+	assert.equal(probeImageFile(pngPath), "image/png");
+
+	const textPath = join(dir, "notes.txt");
+	writeFileSync(textPath, TEXT_BYTES);
+	const runtPath = join(dir, "runt.png");
+	writeFileSync(runtPath, PNG_HEADER.subarray(0, 4));
+	for (const rejected of [textPath, runtPath, join(dir, "missing.png")]) {
+		assert.equal(readImageFile(rejected), undefined, `${rejected} must not be read as an image`);
+		assert.equal(probeImageFile(rejected), undefined, `${rejected} must not probe as an image`);
+	}
 });
 
 test("processBracketedPasteChunk buffers split chunks and rewrites only paste payload", () => {
