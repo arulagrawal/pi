@@ -25,10 +25,18 @@ export interface ToolRun {
 	readonly members: readonly ToolRunMember[];
 }
 
+/**
+ * How one call ended, as far as folding is concerned. Only `finished` calls can
+ * share a row; the other three keep their own.
+ */
+type CallStatus = "pending" | "finished" | "failed" | "image";
+
 interface Call {
 	readonly id: string;
 	readonly name: string;
 	readonly args: unknown;
+	readonly startsRun: boolean;
+	status: CallStatus;
 }
 
 type Part = Record<string, unknown>;
@@ -50,17 +58,24 @@ function hasImage(parts: readonly Part[]): boolean {
 	return parts.some((part) => part.type === "image");
 }
 
+function resultStatus(isError: boolean | undefined, parts: readonly Part[]): CallStatus {
+	if (isError === true) return "failed";
+	if (hasImage(parts)) return "image";
+	return "finished";
+}
+
+/** An unusable result wins over a finished one, whichever arrived last. */
+function mergeStatus(previous: CallStatus | undefined, next: CallStatus): CallStatus {
+	return previous === undefined || next !== "finished" ? next : previous;
+}
+
 /**
- * Returns only the runs worth folding, which is two or more calls. A single call
- * keeps its own row. Runs break on anything the user or the assistant said, on a
- * failed call, on a call that has not finished, and on a call that returned an
- * image, because those stay visible on their own.
+ * Reads the branch once into per-call records: where a run may start, and how
+ * each call ended.
  */
-export function groupToolRuns(entries: readonly SessionEntryLike[]): ToolRun[] {
+function readCalls(entries: readonly SessionEntryLike[]): Call[] {
 	const calls: Call[] = [];
-	const startsRun = new Set<string>();
-	const finished = new Set<string>();
-	const unusable = new Set<string>();
+	const statuses = new Map<string, CallStatus>();
 	let boundary = true;
 
 	for (const entry of entries) {
@@ -69,9 +84,8 @@ export function groupToolRuns(entries: readonly SessionEntryLike[]): ToolRun[] {
 
 		if (message.role === "toolResult") {
 			if (typeof message.toolCallId !== "string") continue;
-			const parts = partsOf(message.content);
-			if (message.isError === true || hasImage(parts)) unusable.add(message.toolCallId);
-			else finished.add(message.toolCallId);
+			const status = resultStatus(message.isError, partsOf(message.content));
+			statuses.set(message.toolCallId, mergeStatus(statuses.get(message.toolCallId), status));
 			continue;
 		}
 
@@ -84,12 +98,22 @@ export function groupToolRuns(entries: readonly SessionEntryLike[]): ToolRun[] {
 		if (hasVisibleText(parts)) boundary = true;
 		for (const part of parts) {
 			if (!isToolCall(part)) continue;
-			calls.push({ id: part.id, name: part.name, args: part.arguments });
-			if (boundary) startsRun.add(part.id);
+			calls.push({ id: part.id, name: part.name, args: part.arguments, startsRun: boundary, status: "pending" });
 			boundary = false;
 		}
 	}
 
+	for (const call of calls) call.status = statuses.get(call.id) ?? "pending";
+	return calls;
+}
+
+/**
+ * Returns only the runs worth folding, which is two or more calls. A single call
+ * keeps its own row. Runs break on anything the user or the assistant said, on a
+ * failed call, on a call that has not finished, and on a call that returned an
+ * image, because those stay visible on their own.
+ */
+export function groupToolRuns(entries: readonly SessionEntryLike[]): ToolRun[] {
 	const runs: ToolRun[] = [];
 	let current: { toolName: string; members: ToolRunMember[] } | undefined;
 	const flush = () => {
@@ -97,13 +121,12 @@ export function groupToolRuns(entries: readonly SessionEntryLike[]): ToolRun[] {
 		current = undefined;
 	};
 
-	for (const call of calls) {
-		const usable = finished.has(call.id) && !unusable.has(call.id);
-		if (!usable) {
+	for (const call of readCalls(entries)) {
+		if (call.status !== "finished") {
 			flush();
 			continue;
 		}
-		if (!current || current.toolName !== call.name || startsRun.has(call.id)) {
+		if (!current || current.toolName !== call.name || call.startsRun) {
 			flush();
 			current = { toolName: call.name, members: [] };
 		}

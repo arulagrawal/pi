@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
-import { formatToolCallSummary, formatToolRunSummary } from "./format.ts";
+import { formatToolCallSummary, formatToolRunSummary, isPassThroughTool } from "./format.ts";
 import { groupToolRuns, type SessionEntryLike, type ToolRun } from "./runs.ts";
 
 const EMPTY_COMPONENT: Component = {
@@ -73,7 +73,7 @@ export default function minimalToolCallsExtension(pi: ExtensionAPI): void {
 
 	pi.registerToolRenderer((toolName, next): ToolRenderers => {
 		const fallback = next();
-		if (toolName === "agy_run" && fallback) return fallback;
+		if (isPassThroughTool(toolName) && fallback) return fallback;
 
 		return {
 			renderShell: "self",

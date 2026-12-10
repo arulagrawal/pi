@@ -75,9 +75,14 @@ export function formatQueueNotice(counts: QueueCounts): string {
 	return `${parts.join(", ")} · not sent yet · ${SEND_NOW_KEY} sends now`;
 }
 
+/**
+ * Mark text as having interrupted a running turn. Already-marked text is left
+ * alone, and a slash command keeps its leading `/` so pi still runs it as a
+ * command instead of sending it as a prompt.
+ */
 export function withImmediatePrefix(text: string): string {
 	const body = text.trim();
-	if (body.startsWith(IMMEDIATE_PREFIX)) return body;
+	if (body.startsWith("/") || body.startsWith(IMMEDIATE_PREFIX)) return body;
 	return `${IMMEDIATE_PREFIX} ${body}`;
 }
 
