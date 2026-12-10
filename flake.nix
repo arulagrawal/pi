@@ -122,7 +122,7 @@
                 done
               fi
 
-              ${lib.getExe nodejs} ${./scripts/patch-runtime.mjs} "$out/lib/node_modules/@earendil-works/pi-coding-agent"
+              ${lib.getExe nodejs} ${./scripts/patch-runtime.ts} "$out/lib/node_modules/@earendil-works/pi-coding-agent"
               runHook postInstall
             '';
           };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatToolCallSummary } from "../src/tool-call-format.ts";
+import { formatToolCallSummary, formatToolRunSummary } from "../src/tool-call-format.ts";
 
 test("formatToolCallSummary formats built-in tools compactly", () => {
 	assert.deepEqual(
@@ -48,6 +48,29 @@ test("harness-prefixed tool names format like their pi equivalents", () => {
 test("title-only harness calls drop the repeated action word", () => {
 	assert.deepEqual(formatToolCallSummary("agy_bash", { title: "Run ls -la" }, "/repo"), { verb: "Ran", detail: "ls -la" });
 	assert.deepEqual(formatToolCallSummary("agy_read", { title: "View a.ts" }, "/repo"), { verb: "Read", detail: "a.ts" });
+});
+
+test("overlong paths keep the two segments that tell two files apart", () => {
+	const skill = (name: string) => `/home/arul/.pi/agent/git/github.com/arulagrawal/pstack/pi/skills/${name}/SKILL.md`;
+	assert.deepEqual(
+		formatToolCallSummary("read", { path: skill("arena") }, "/"),
+		{ verb: "Read", detail: "arena/SKILL.md" },
+	);
+	assert.deepEqual(
+		formatToolCallSummary("read", { path: skill("arena"), offset: 1, limit: 2 }, "/"),
+		{ verb: "Read", detail: "arena/SKILL.md:1-2" },
+	);
+});
+
+test("a run of reads lists the skills it touched instead of repeating one basename", () => {
+	const read = (name: string) => {
+		const path = `/home/arul/.pi/agent/git/github.com/arulagrawal/pstack/pi/skills/${name}/SKILL.md`;
+		return formatToolCallSummary("read", { path }, "/");
+	};
+	assert.deepEqual(
+		formatToolRunSummary("read", [read("arena"), read("architect"), read("swarm"), read("sharpen")]),
+		{ verb: "Read 4 files", detail: "arena/SKILL.md, architect/SKILL.md, swarm/SKILL.md, +1 more" },
+	);
 });
 
 test("unknown tools get a capitalized verb and a detail from common args", () => {

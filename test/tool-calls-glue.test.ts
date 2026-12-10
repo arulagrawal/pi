@@ -200,3 +200,102 @@ test("renderCall looks identical for native, Antigravity, and MCP-bridged tool n
 	assert.equal(render("mcp__custom-tools__bash", { command: "gh repo create x --private" }), native);
 	assert.equal(render("agy_bash", { title: "Run gh repo create x --private" }), native);
 });
+
+interface SessionStub {
+	getSessionId(): string;
+	getLeafId(): string;
+	getEntries(): readonly unknown[];
+	getBranch(): readonly unknown[];
+}
+
+function sessionStub(id: string, entries: readonly unknown[]): SessionStub {
+	const withIds = entries.map((entry, index) => ({ id: `${id}-${index}`, ...(entry as object) }));
+	return {
+		getSessionId: () => id,
+		getLeafId: () => `${id}-${withIds.length - 1}`,
+		getEntries: () => withIds,
+		getBranch: () => withIds,
+	};
+}
+
+function toolCall(id: string, name: string, args: Record<string, unknown> = {}): Record<string, unknown> {
+	return { type: "toolCall", id, name, arguments: args };
+}
+
+function callMessage(...parts: Record<string, unknown>[]): Record<string, unknown> {
+	return { type: "message", message: { role: "assistant", content: parts } };
+}
+
+function toolResultEntry(toolCallId: string): Record<string, unknown> {
+	return { type: "message", message: { role: "toolResult", toolCallId, isError: false, content: [{ type: "text", text: "ok" }] } };
+}
+
+async function resumedSession(id: string, entries: readonly unknown[]) {
+	const context = setup();
+	await context.fake.fireEvent("session_start", { reason: "resume" }, { sessionManager: sessionStub(id, entries) });
+	return context;
+}
+
+test("a run of read calls folds into one row and hides every result", async () => {
+	const reads = [
+		callMessage(toolCall("t1", "read", { path: "/repo/src/a.ts" }), toolCall("t2", "read", { path: "/repo/src/b.ts" })),
+		toolResultEntry("t1"),
+		toolResultEntry("t2"),
+	];
+	const { build, theme } = await resumedSession("folds", reads);
+	const read = build("read");
+	const head = read.renderCall({ path: "/repo/src/a.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t1" }));
+	assert.equal(textOf(head), "● Read 2 files (src/a.ts, src/b.ts) (ctrl+o to expand)");
+
+	const member = read.renderCall({ path: "/repo/src/b.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t2" }));
+	assert.deepEqual(linesOf(member), []);
+
+	for (const id of ["t1", "t2"]) {
+		const output = { content: [{ type: "text", text: "file body" }] };
+		assert.deepEqual(linesOf(read.renderResult(output, { expanded: false }, theme, renderContext({ cwd: "/repo", toolCallId: id }))), []);
+	}
+});
+
+test("ctrl+o opens a folded run back into its own rows", async () => {
+	const reads = [
+		callMessage(toolCall("t1", "read", { path: "/repo/src/a.ts" }), toolCall("t2", "read", { path: "/repo/src/b.ts" })),
+		toolResultEntry("t1"),
+		toolResultEntry("t2"),
+	];
+	const { build, theme } = await resumedSession("expanded", reads);
+	const read = build("read");
+
+	const head = read.renderCall({ path: "/repo/src/a.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t1", expanded: true }));
+	assert.equal(textOf(head), "● Read (src/a.ts)");
+
+	const member = read.renderCall({ path: "/repo/src/b.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t2", expanded: true }));
+	assert.equal(textOf(member), "● Read (src/b.ts)");
+
+	const output = { content: [{ type: "text", text: "file body" }] };
+	const body = read.renderResult(output, { expanded: true }, theme, renderContext({ cwd: "/repo", toolCallId: "t2" }));
+	assert.deepEqual(linesOf(body), ["  file body"]);
+});
+
+test("a call that has not finished yet keeps its own row", async () => {
+	const entries = [
+		callMessage(toolCall("t1", "read", { path: "/repo/a.ts" }), toolCall("t2", "read", { path: "/repo/b.ts" })),
+		toolResultEntry("t1"),
+		toolResultEntry("t2"),
+		callMessage(toolCall("t3", "read", { path: "/repo/c.ts" })),
+	];
+	const { build, theme } = await resumedSession("pending", entries);
+	const read = build("read");
+
+	const head = read.renderCall({ path: "/repo/a.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t1" }));
+	assert.match(textOf(head), /Read 2 files/);
+
+	const running = read.renderCall({ path: "/repo/c.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t3", isPartial: true }));
+	assert.equal(textOf(running), "● Read (c.ts)");
+});
+
+test("without a session every call keeps its own row", () => {
+	const { build, theme } = setup();
+	const read = build("read");
+	const first = read.renderCall({ path: "/repo/src/a.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t1" }));
+	assert.equal(textOf(first), "● Read (src/a.ts) (ctrl+o to expand)");
+});

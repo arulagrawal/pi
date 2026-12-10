@@ -55,7 +55,7 @@ patch_pi_runtime() {
   pi_real="$(realpath "$pi_bin")"
   pkg_dir="$(cd "$(dirname "$pi_real")/../.." && pwd)"
   if [[ -d "$pkg_dir/dist/bundle/chunks" && -w "$pkg_dir/dist/bundle/chunks" ]]; then
-    node "$REPO_DIR/scripts/patch-runtime.mjs" "$pkg_dir"
+    node "$REPO_DIR/scripts/patch-runtime.ts" "$pkg_dir"
   fi
 }
 

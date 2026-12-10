@@ -1,4 +1,4 @@
-import { basename, relative } from "node:path";
+import { relative } from "node:path";
 
 export interface ToolCallSummary {
 	readonly verb: string;
@@ -17,6 +17,11 @@ function truncateInline(text: string, maxLen = MAX_DETAIL_LEN): string {
 	return `${oneLine.slice(0, maxLen - 3)}...`;
 }
 
+function tailSegments(rawPath: string, count: number): string {
+	const segments = rawPath.split("/").filter(Boolean);
+	return segments.slice(-count).join("/") || rawPath;
+}
+
 function compactPath(rawPath: string, cwd: string): string {
 	const trimmed = rawPath.trim();
 	if (!trimmed) return "";
@@ -25,7 +30,7 @@ function compactPath(rawPath: string, cwd: string): string {
 		if (rel && rel.length <= MAX_DETAIL_LEN) return rel;
 	}
 	if (trimmed.length <= MAX_DETAIL_LEN) return trimmed;
-	return basename(trimmed);
+	return tailSegments(trimmed, 2);
 }
 
 function readString(args: Record<string, unknown>, ...keys: string[]): string | undefined {
@@ -73,7 +78,7 @@ export function formatToolRunSummary(toolName: string, summaries: readonly ToolC
 	const name = canonicalToolName(toolName);
 	const details = [...new Set(summaries.map(({ detail }) => detail).filter(Boolean))];
 	const fileTool = name === "read" || name === "edit" || name === "write";
-	const shortPaths = details.map((detail) => detail.split("/").slice(-2).join("/"));
+	const shortPaths = details.map((detail) => tailSegments(detail, 2));
 	const labels = fileTool && new Set(shortPaths).size === details.length ? shortPaths : details;
 	const preview = labels.slice(0, 3).map((label) => truncateInline(label, 30));
 	if (labels.length > preview.length) preview.push(`+${labels.length - preview.length} more`);

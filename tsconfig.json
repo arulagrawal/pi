@@ -30,6 +30,7 @@
   "include": [
     "src/**/*.ts",
     "extensions/**/*.ts",
+    "scripts/**/*.ts",
     "test/**/*.ts"
   ]
 }
