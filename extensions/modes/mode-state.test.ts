@@ -6,31 +6,9 @@ import {
 	formatModeStatusText,
 	isPlanModeEnabledInEntries,
 	nextCycleMode,
-	parseAgentMode,
-	parseEffortLevel,
 	pstackSkillsRoot,
 	selectPlanBackend,
 } from "./mode-state.ts";
-
-test("parseAgentMode accepts canonical and alias inputs", () => {
-	assert.equal(parseAgentMode("poteto"), "poteto");
-	assert.equal(parseAgentMode("poteto-mode"), "poteto");
-	assert.equal(parseAgentMode("ON"), "poteto");
-	assert.equal(parseAgentMode("normal"), "normal");
-	assert.equal(parseAgentMode("off"), "normal");
-	assert.equal(parseAgentMode("unknown"), undefined);
-});
-
-test("parseEffortLevel parses canonical levels and short aliases", () => {
-	assert.equal(parseEffortLevel("off"), "off");
-	assert.equal(parseEffortLevel("none"), "off");
-	assert.equal(parseEffortLevel("min"), "minimal");
-	assert.equal(parseEffortLevel("med"), "medium");
-	assert.equal(parseEffortLevel("HIGH"), "high");
-	assert.equal(parseEffortLevel("xhigh"), "xhigh");
-	assert.equal(parseEffortLevel("max"), "max");
-	assert.equal(parseEffortLevel("turbo"), undefined);
-});
 
 test("nextCycleMode rotates normal -> poteto -> plan -> normal", () => {
 	assert.equal(nextCycleMode("normal"), "poteto");

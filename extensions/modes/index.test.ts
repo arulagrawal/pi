@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,17 +11,12 @@ import * as extension from "./index.ts";
 const CLAUDE_MODEL = { provider: "claude-bridge", id: "claude-sonnet-5-5", reasoning: true };
 const AGY_MODEL = { provider: "antigravity", id: "gemini-4-neon", reasoning: true };
 
-/**
- * Seed the skill file inside the isolated agent dir so skill discovery does not
- * depend on what pstack skill happens to be installed on the host.
- */
-function plantSkillFixture(agentDir: string): string {
-	const skillDir = join(agentDir, "skills", "poteto-mode");
-	mkdirSync(skillDir, { recursive: true });
-	const skillPath = join(skillDir, "SKILL.md");
-	writeFileSync(skillPath, "# poteto-mode\n", "utf8");
-	return skillPath;
-}
+const SKILLS_ROOT = "/skills/pstack";
+const POTETO_SKILL = {
+	name: "skill:poteto-mode",
+	source: "skill",
+	sourceInfo: { path: join(SKILLS_ROOT, "poteto-mode", "SKILL.md") },
+};
 
 function setup(
 	t: test.TestContext,
@@ -32,11 +27,10 @@ function setup(
 		sessionEntries?: readonly unknown[];
 		branch?: readonly unknown[];
 		hasUI?: boolean;
-		plantSkill?: boolean;
+		withSkill?: boolean;
 	} = {},
 ) {
 	const agentDir = mkdtempSync(join(tmpdir(), "pi-poteto-glue-"));
-	if (options.plantSkill ?? true) plantSkillFixture(agentDir);
 	const previous = process.env.PI_CODING_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	t.after(() => {
@@ -48,6 +42,7 @@ function setup(
 	const fake = createFakePi({
 		thinkingLevel: options.thinkingLevel ?? "medium",
 		flags: options.potetoFlag ? { poteto: true } : {},
+		slashCommands: options.withSkill === false ? [] : [POTETO_SKILL],
 	});
 	(extension.default as (pi: unknown) => void)(fake.api);
 	const holder = createFakeCtx({
@@ -230,69 +225,6 @@ test("entering poteto mode leaves effort alone below the cap", async (t) => {
 	assert.equal(fake.thinkingLevel, "low");
 });
 
-test("/effort accepts a level name", async (t) => {
-	const { fake, holder, ctx } = setup(t);
-	await fake.fireEvent("session_start", {}, ctx);
-
-	await fake.fireCommand("effort", "high", ctx);
-
-	assert.equal(fake.thinkingLevel, "high");
-	assert.equal(holder.notifications.at(-1)?.message, "Effort set to high.");
-});
-
-test("/effort accepts aliases", async (t) => {
-	const { fake, ctx } = setup(t);
-	await fake.fireEvent("session_start", {}, ctx);
-
-	await fake.fireCommand("effort", "med", ctx);
-
-	assert.equal(fake.thinkingLevel, "medium");
-});
-
-test("/effort rejects an unknown level and lists the valid ones", async (t) => {
-	const { fake, holder, ctx } = setup(t);
-	await fake.fireEvent("session_start", {}, ctx);
-
-	await fake.fireCommand("effort", "turbo", ctx);
-
-	assert.equal(holder.notifications.at(-1)?.level, "warning");
-	assert.match(holder.notifications.at(-1)!.message, /Unknown effort 'turbo'/);
-	assert.equal(fake.thinkingLevel, "medium", "an invalid level must not change effort");
-});
-
-test("/effort without arguments reports the current level when there is no UI", async (t) => {
-	const { fake, holder, ctx } = setup(t, { hasUI: false });
-	await fake.fireEvent("session_start", {}, ctx);
-
-	await fake.fireCommand("effort", "", ctx);
-
-	assert.match(holder.notifications.at(-1)!.message, /Current effort: medium/);
-	assert.equal(holder.selectCalls.length, 0);
-});
-
-test("/effort without arguments opens a picker marked with the current level", async (t) => {
-	const holder = createFakeCtx({ hasUI: true, model: CLAUDE_MODEL, selectAnswers: [undefined] });
-	const fake = createFakePi({ thinkingLevel: "medium" });
-	(extension.default as (pi: unknown) => void)(fake.api);
-	await fake.fireEvent("session_start", {}, holder.ctx);
-
-	await fake.fireCommand("effort", "", holder.ctx);
-
-	assert.equal(holder.selectCalls.length, 1);
-	assert.ok(holder.selectCalls[0]!.options.includes("medium (current)"));
-});
-
-test("/effort applies the level chosen in the picker", async (t) => {
-	const holder = createFakeCtx({ hasUI: true, model: CLAUDE_MODEL, selectAnswers: ["high (current)"] });
-	const fake = createFakePi({ thinkingLevel: "medium" });
-	(extension.default as (pi: unknown) => void)(fake.api);
-	await fake.fireEvent("session_start", {}, holder.ctx);
-
-	await fake.fireCommand("effort", "", holder.ctx);
-
-	assert.equal(fake.thinkingLevel, "high");
-});
-
 test("outside poteto mode the context event strips earlier poteto prompt blocks", async (t) => {
 	const { fake, ctx } = setup(t);
 	await fake.fireEvent("session_start", {}, ctx);
@@ -342,26 +274,17 @@ test("before_agent_start injects the poteto prompt block only in poteto mode", a
 	assert.match(injected.message.content, /\[POTETO MODE ACTIVE\]/);
 	assert.match(injected.message.content, /poteto-mode\/SKILL\.md/);
 	assert.ok(
-		injected.message.content.includes(join(poteto.agentDir, "skills", "poteto-mode", "SKILL.md")),
+		injected.message.content.includes(POTETO_SKILL.sourceInfo.path),
 		"the block cites the discovered skill path",
 	);
 	assert.ok(
-		injected.message.content.includes(join(poteto.agentDir, "skills", "arena", "SKILL.md")),
+		injected.message.content.includes(join(SKILLS_ROOT, "arena", "SKILL.md")),
 		"the block routes the arena skill without a lookup",
 	);
 });
 
 test("before_agent_start falls back to the generic sentence when no skill is installed", async (t) => {
-	const emptyHome = mkdtempSync(join(tmpdir(), "pi-poteto-home-"));
-	const previousHome = process.env.HOME;
-	process.env.HOME = emptyHome;
-	t.after(() => {
-		if (previousHome === undefined) delete process.env.HOME;
-		else process.env.HOME = previousHome;
-		rmSync(emptyHome, { recursive: true, force: true });
-	});
-
-	const { fake, ctx } = setup(t, { plantSkill: false });
+	const { fake, ctx } = setup(t, { withSkill: false });
 	await fake.fireEvent("session_start", {}, ctx);
 	await fake.fireCommand("mode", "poteto", ctx);
 

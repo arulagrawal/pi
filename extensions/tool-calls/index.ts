@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
-import { formatToolCallSummary, formatToolRunSummary, type ToolCallSummary } from "./format.ts";
+import { formatToolCallSummary, formatToolRunSummary } from "./format.ts";
 import { groupToolRuns, type SessionEntryLike, type ToolRun } from "./runs.ts";
 
 const EMPTY_COMPONENT: Component = {

@@ -1,5 +1,5 @@
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { parseEffortLevel } from "../modes/mode-state.ts";
+import { parseEffortLevel } from "../../lib/effort.ts";
 import {
 	readSessionDefaults,
 	sessionDefaultsPath,

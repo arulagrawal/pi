@@ -14,6 +14,8 @@ export interface FakePiOptions {
 	readonly thinkingLevel?: string;
 	readonly setModelResult?: boolean;
 	readonly flags?: Record<string, unknown>;
+	/** Slash commands `pi.getCommands()` reports, such as `skill:poteto-mode`. */
+	readonly slashCommands?: readonly { name: string; source: string; sourceInfo: { path: string } }[];
 }
 
 export interface FakePi {
@@ -85,6 +87,9 @@ export function createFakePi(options: FakePiOptions = {}): FakePi {
 		},
 		getFlag(name: string) {
 			return flags.get(name);
+		},
+		getCommands() {
+			return options.slashCommands ?? [];
 		},
 		getThinkingLevel() {
 			return state.thinkingLevel;

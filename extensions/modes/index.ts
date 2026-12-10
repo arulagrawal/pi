@@ -1,8 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { getSupportedThinkingLevels, type TextContent } from "@earendil-works/pi-ai";
+import type { TextContent } from "@earendil-works/pi-ai";
 import {
 	getAgentDir,
 	type ExtensionAPI,
@@ -11,18 +10,14 @@ import {
 import { Key } from "@earendil-works/pi-tui";
 import {
 	buildPotetoPromptBlock,
-	EFFORT_LEVELS,
 	formatModeStatusText,
 	isPlanModeEnabledInEntries,
 	nextCycleMode,
-	parseAgentMode,
-	parseEffortLevel,
 	selectPlanBackend,
-	type AgentMode,
 	type CycleMode,
-	type EffortLevel,
 	type ModeEntryData,
 } from "./mode-state.ts";
+import { type AgentMode, parseAgentMode } from "../../lib/agent-mode.ts";
 import {
 	readSessionDefaults,
 	sessionDefaultsPath,
@@ -34,19 +29,10 @@ const MODE_ENTRY_TYPE = "poteto-mode";
 const MODE_CONTEXT_TYPE = "poteto-mode-context";
 const POTETO_MARKER = "[POTETO MODE ACTIVE]";
 
-function findPotetoSkillPath(agentDir: string): string | undefined {
-	const home = homedir();
-	const candidates = [
-		join(agentDir, "git", "github.com", "arulagrawal", "pstack", "pi", "skills", "poteto-mode", "SKILL.md"),
-		join(agentDir, "git", "github.com", "arulagrawal", "pstack", "skills", "poteto-mode", "SKILL.md"),
-		join(agentDir, "skills", "poteto-mode", "SKILL.md"),
-		join(home, ".agents", "skills", "poteto-mode", "SKILL.md"),
-		join(home, ".gemini", "config", "plugins", "pstack", "skills", "poteto-mode", "SKILL.md"),
-	];
-	for (const candidate of candidates) {
-		if (existsSync(candidate)) return candidate;
-	}
-	return undefined;
+/** The poteto-mode skill file as Pi loaded it, whichever package or directory provided it. */
+function findPotetoSkillPath(pi: ExtensionAPI): string | undefined {
+	return pi.getCommands().find((command) => command.source === "skill" && command.name === "skill:poteto-mode")
+		?.sourceInfo.path;
 }
 
 type LocalPlanState =
@@ -59,7 +45,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	const defaultsPath = sessionDefaultsPath(agentDir);
 	let activeMode: AgentMode = "normal";
 	let planOverlay: LocalPlanState = { kind: "none" };
-	let pstackSkillPath = findPotetoSkillPath(agentDir);
+	let pstackSkillPath: string | undefined;
 
 	pi.registerFlag("poteto", {
 		description: "Start in poteto mode (pstack discipline, medium effort cap, single-thread default)",
@@ -102,7 +88,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 
 	function applyMode(next: AgentMode, ctx: ExtensionContext, announce: boolean): void {
 		activeMode = next;
-		pstackSkillPath = findPotetoSkillPath(agentDir);
+		pstackSkillPath = findPotetoSkillPath(pi);
 
 		if (activeMode === "poteto") {
 			const currentThinking = pi.getThinkingLevel();
@@ -173,47 +159,6 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		}
 		applyMode(target, ctx, true);
 	}
-
-	function availableEffortLevels(ctx: ExtensionContext): readonly EffortLevel[] {
-		if (!ctx.model) return EFFORT_LEVELS;
-		const supported = getSupportedThinkingLevels(ctx.model);
-		const filtered = EFFORT_LEVELS.filter((level) => supported.includes(level));
-		return filtered.length > 0 ? filtered : EFFORT_LEVELS;
-	}
-
-	pi.registerCommand("effort", {
-		description: "Set or pick reasoning effort level (off, minimal, low, medium, high, xhigh, max)",
-		handler: async (args, ctx) => {
-			const trimmed = args.trim();
-			const supported = availableEffortLevels(ctx);
-
-			if (!trimmed) {
-				const current = pi.getThinkingLevel();
-				if (!ctx.hasUI) {
-					ctx.ui.notify(`Current effort: ${current} (available: ${supported.join(", ")})`, "info");
-					return;
-				}
-				const options = supported.map((level) =>
-					level === current ? `${level} (current)` : level,
-				);
-				const choice = await ctx.ui.select(`Select effort (current: ${current})`, options);
-				if (!choice) return;
-				const parsed = parseEffortLevel(choice.replace(/\s+\(current\)$/, ""));
-				if (!parsed) return;
-				pi.setThinkingLevel(parsed);
-				ctx.ui.notify(`Effort set to ${pi.getThinkingLevel()}.`, "info");
-				return;
-			}
-
-			const parsed = parseEffortLevel(trimmed);
-			if (!parsed) {
-				ctx.ui.notify(`Unknown effort '${trimmed}'. Use: ${supported.join(", ")}.`, "warning");
-				return;
-			}
-			pi.setThinkingLevel(parsed);
-			ctx.ui.notify(`Effort set to ${pi.getThinkingLevel()}.`, "info");
-		},
-	});
 
 	pi.registerCommand("poteto", {
 		description: "Toggle poteto mode or pass on/off",
@@ -337,7 +282,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_start", async (event, ctx) => {
-		pstackSkillPath = findPotetoSkillPath(agentDir);
+		pstackSkillPath = findPotetoSkillPath(pi);
 		const flaggedMode: AgentMode = pi.getFlag("poteto") === true ? "poteto" : "normal";
 		let entryMode: AgentMode | undefined;
 

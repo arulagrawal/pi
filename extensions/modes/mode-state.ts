@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
+import type { AgentMode } from "../../lib/agent-mode.ts";
 
-export type AgentMode = "normal" | "poteto";
 export type CycleMode = "normal" | "plan" | "poteto";
 export type PlanBackend = "pi-plan-mode" | "agy-native";
 
@@ -8,44 +8,8 @@ export function selectPlanBackend(providerId: string | undefined): PlanBackend {
 	return providerId === "antigravity" ? "agy-native" : "pi-plan-mode";
 }
 
-export const EFFORT_LEVELS = [
-	"off",
-	"minimal",
-	"low",
-	"medium",
-	"high",
-	"xhigh",
-	"max",
-] as const;
-
-export type EffortLevel = (typeof EFFORT_LEVELS)[number];
-
 export interface ModeEntryData {
 	readonly mode: AgentMode;
-}
-
-export function parseAgentMode(raw: string): AgentMode | undefined {
-	const normalized = raw.trim().toLowerCase();
-	if (normalized === "normal" || normalized === "default" || normalized === "off") {
-		return "normal";
-	}
-	if (normalized === "poteto" || normalized === "poteto-mode" || normalized === "on") {
-		return "poteto";
-	}
-	return undefined;
-}
-
-export function parseEffortLevel(raw: string): EffortLevel | undefined {
-	const normalized = raw.trim().toLowerCase();
-	const aliases: Readonly<Record<string, EffortLevel>> = {
-		none: "off",
-		min: "minimal",
-		med: "medium",
-	};
-	const resolved = aliases[normalized] ?? normalized;
-	return (EFFORT_LEVELS as readonly string[]).includes(resolved)
-		? (resolved as EffortLevel)
-		: undefined;
 }
 
 export function nextCycleMode(current: CycleMode): CycleMode {
@@ -79,10 +43,7 @@ export function formatModeStatusText(mode: CycleMode): string {
 	return `mode: ${mode}`;
 }
 
-/**
- * `findPotetoSkillPath` always resolves a `<skills>/poteto-mode/SKILL.md` path, so the
- * sibling workflow skills sit two levels up. Routing paths follow that layout.
- */
+/** The poteto-mode skill lives at `<skills>/poteto-mode/SKILL.md`, so its siblings sit two levels up. */
 export function pstackSkillsRoot(skillPath: string): string {
 	return dirname(dirname(skillPath));
 }

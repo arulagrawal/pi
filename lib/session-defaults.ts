@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type AgentMode, type EffortLevel, parseAgentMode, parseEffortLevel } from "../extensions/modes/mode-state.ts";
+import { type AgentMode, parseAgentMode } from "./agent-mode.ts";
+import { type EffortLevel, parseEffortLevel } from "./effort.ts";
 
 export const SESSION_DEFAULTS_FILE = "session-defaults.json";
 
