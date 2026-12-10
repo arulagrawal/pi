@@ -248,6 +248,8 @@ export interface FakeCtxOptions {
 	readonly model?: FakeModel | undefined;
 	readonly thinkingLevel?: string;
 	readonly models?: readonly FakeModel[];
+	/** Models the session is scoped to, as `ctx.scopedModels`; empty means every model is usable. */
+	readonly scopedModels?: readonly { readonly model: FakeModel; readonly thinkingLevel?: string }[];
 	readonly providerDisplayNames?: Record<string, string>;
 	readonly apiKeyResult?: unknown;
 	readonly contextPercent?: number | null;
@@ -294,10 +296,17 @@ export function createFakeTui(columns = 100, renderRequests: { count: number } =
 	return tui as unknown as TUI;
 }
 
-/** Keybindings stand-in: every lookup resolves to a matcher that never matches. */
-export function createFakeKeybindings(): KeybindingsManager {
-	// Tests never exercise real bindings; every host keybinding method resolves to a non-matching stub.
-	return new Proxy({}, { get: () => () => false }) as unknown as KeybindingsManager;
+/**
+ * Keybindings stand-in: every lookup resolves to a matcher that never matches, unless
+ * `overrides` lists the raw terminal input each keybinding id should match.
+ */
+export function createFakeKeybindings(
+	overrides: Readonly<Record<string, readonly string[]>> = {},
+): KeybindingsManager {
+	const match = (data: string, keybinding: string): boolean =>
+		(overrides[keybinding] ?? []).includes(data);
+	// Every host keybinding method resolves to this matcher; only `matches` is called by the extensions under test.
+	return new Proxy({}, { get: () => match }) as unknown as KeybindingsManager;
 }
 
 export interface FakeFooterData {
@@ -346,6 +355,7 @@ export function createFakeCtx(options: FakeCtxOptions = {}): FakeCtx {
 		cwd: options.cwd ?? "/tmp/fake-cwd",
 		hasUI: options.hasUI ?? true,
 		model: options.model,
+		scopedModels: options.scopedModels ?? [],
 		thinkingLevel: options.thinkingLevel,
 		isIdle: () => editorState.idle,
 		abort: () => {

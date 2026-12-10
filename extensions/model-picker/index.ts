@@ -6,6 +6,7 @@ import {
 	DynamicBorder,
 	type ExtensionAPI,
 	type ExtensionContext,
+	type KeybindingsManager,
 	type Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -53,6 +54,14 @@ type PickerOutcome =
 	| { readonly kind: "cancel" };
 
 const MAX_VISIBLE_ROWS = 10;
+
+/** Pi's selection bindings, so users who rebind them keep their chosen navigation keys. */
+const SELECT_KEYBINDINGS = {
+	up: "tui.select.up",
+	down: "tui.select.down",
+	pageUp: "tui.select.pageUp",
+	pageDown: "tui.select.pageDown",
+} as const;
 
 function getSettingsPath(): string {
 	const agentDir = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
@@ -110,6 +119,7 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 	private _focused = false;
 	private readonly tui: TUI;
 	private readonly theme: Theme;
+	private readonly keybindings: KeybindingsManager;
 	private readonly groups: readonly ProviderGroup<Model<Api>>[];
 	private readonly activeModel: Model<Api> | undefined;
 	private readonly defaultModel: DefaultModelSetting | undefined;
@@ -132,6 +142,7 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 	constructor(
 		tui: TUI,
 		theme: Theme,
+		keybindings: KeybindingsManager,
 		groups: readonly ProviderGroup<Model<Api>>[],
 		initialView: PickerView,
 		activeModel: Model<Api> | undefined,
@@ -141,6 +152,7 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 		super();
 		this.tui = tui;
 		this.theme = theme;
+		this.keybindings = keybindings;
 		this.groups = groups;
 		this.view = initialView;
 		this.activeModel = activeModel;
@@ -279,22 +291,24 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 			return;
 		}
 
-		if (matchesKey(data, Key.up) || matchesKey(data, Key.ctrl("p"))) {
+		// ctrl+p/ctrl+n are not default select bindings, so they stay fixed aliases next to the
+		// configurable ones.
+		if (this.keybindings.matches(data, SELECT_KEYBINDINGS.up) || matchesKey(data, Key.ctrl("p"))) {
 			this.moveSelection(-1);
 			return;
 		}
 
-		if (matchesKey(data, Key.down) || matchesKey(data, Key.ctrl("n"))) {
+		if (this.keybindings.matches(data, SELECT_KEYBINDINGS.down) || matchesKey(data, Key.ctrl("n"))) {
 			this.moveSelection(1);
 			return;
 		}
 
-		if (matchesKey(data, Key.pageUp)) {
+		if (this.keybindings.matches(data, SELECT_KEYBINDINGS.pageUp)) {
 			this.moveSelection(-MAX_VISIBLE_ROWS);
 			return;
 		}
 
-		if (matchesKey(data, Key.pageDown)) {
+		if (this.keybindings.matches(data, SELECT_KEYBINDINGS.pageDown)) {
 			this.moveSelection(MAX_VISIBLE_ROWS);
 			return;
 		}
@@ -472,7 +486,12 @@ export default function groupedModelPickerExtension(pi: ExtensionAPI): void {
 
 	async function openGroupedPicker(ctx: ExtensionContext, rawArgs?: string): Promise<void> {
 		if (!ctx.hasUI || pickerOpen) return;
-		const allModels = ctx.modelRegistry.getAvailable();
+		// A scoped session sees only its scoped models, mirroring the built-in picker.
+		const scopedModels = ctx.scopedModels;
+		const allModels =
+			scopedModels.length > 0
+				? scopedModels.map((entry) => entry.model)
+				: ctx.modelRegistry.getAvailable();
 		if (allModels.length === 0) {
 			ctx.ui.notify("No models available. Run /login or configure a provider first.", "warning");
 			return;
@@ -503,10 +522,11 @@ export default function groupedModelPickerExtension(pi: ExtensionAPI): void {
 		try {
 			const defaultModel = readDefaultModelSetting();
 			const outcome = await ctx.ui.custom<PickerOutcome>(
-				(tui, theme, _keybindings, done) =>
+				(tui, theme, keybindings, done) =>
 					new ProviderModelPickerComponent(
 						tui,
 						theme,
+						keybindings,
 						groups,
 						intent.initialView,
 						ctx.model,
