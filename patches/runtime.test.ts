@@ -3,13 +3,43 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { collapseExtensionIssues, patchRuntime, relabelQueuedMessages } from "./runtime.ts";
+import { collapseExtensionIssues, foldHiddenThinking, patchRuntime, relabelQueuedMessages, THINKING_FOLD_HELPERS } from "./runtime.ts";
 
 const block =
 	"this.loadedResourcesContainer.addChild(new ThemedText(()=>`${theme.fg(\"warning\",\"[Extension issues]\")}\n${warningLines()}`,0,0))";
 
 const steeringLabel = "let text=theme.fg(\"dim\",`Steering: ${message}`);";
 const followUpLabel = "let text=theme.fg(\"dim\",`Follow-up: ${message}`);";
+
+const hiddenThinkingRow =
+	'thinkingComponent=hidden?new Text(theme.italic(theme.fg("thinkingText",this.hiddenThinkingLabel)),this.outputPad,0):markdownBlock(';
+const hiddenThinkingClick =
+	'addVisibleChild(new MouseRegion(thinkingComponent,event=>{if(!(event.type!=="click"||event.button!=="left"))return this.thinkingVisibilityOverrides.set(runIndex,!hidden),this.lastMessage&&this.updateContent(this.lastMessage),{handled:!0}})),needsSpacer=!0';
+const zoneAnchor = 'var OSC133_ZONE_START="\\x1B]133;A\\x07"';
+const addMessageToChat = "addMessageToChat(message,options){switch(message.role){";
+
+/** A chunk carrying every target the patches rewrite, with the shapes the real bundle uses. */
+function chunkSource(): string {
+	return [
+		"function loadedResources(){",
+		block,
+		"}",
+		"{",
+		steeringLabel,
+		"}",
+		"{",
+		followUpLabel,
+		"}",
+		zoneAnchor,
+		',OSC133_ZONE_END="x";',
+		"var AssistantMessageComponent=class extends Container{updateContent(){",
+		`let ${hiddenThinkingRow}x);`,
+		hiddenThinkingClick,
+		"}};",
+		`function ${addMessageToChat}case"user":break}}`,
+		"var renderCurrentSessionState=function(){this.chatContainer.clear(),this.renderInitialMessages()};",
+	].join("");
+}
 
 test("collapses the extension issues block into an expandable summary", () => {
 	const patched = collapseExtensionIssues(`a;${block};b`);
@@ -51,12 +81,13 @@ test("patchRuntime is idempotent across repeated runs", (t) => {
 	const chunksDir = join(pkgDir, "dist", "bundle", "chunks");
 	mkdirSync(chunksDir, { recursive: true });
 	const chunkPath = join(chunksDir, "interactive.js");
-	writeFileSync(chunkPath, `before;${block};${steeringLabel}${followUpLabel};after`, "utf8");
+	writeFileSync(chunkPath, chunkSource(), "utf8");
 
 	assert.deepEqual(patchRuntime(pkgDir), [chunkPath]);
 	const patched = readFileSync(chunkPath, "utf8");
 	assert.match(patched, /new ExpandableText\(/);
 	assert.match(patched, /Queued until this turn ends/);
+	assert.match(patched, /hiddenThinkingRow\(this,runIndex\)/);
 
 	assert.deepEqual(patchRuntime(pkgDir), []);
 });
@@ -70,4 +101,133 @@ test("patchRuntime fails loudly when a target disappears", (t) => {
 	writeFileSync(join(chunksDir, "interactive.js"), `before;${block};after`, "utf8");
 
 	assert.throws(() => patchRuntime(pkgDir), /queued message labels/);
+});
+
+test("folds hidden thinking rows and resets the burst at turn boundaries", () => {
+	const patched = foldHiddenThinking(chunkSource());
+	assert.ok(patched);
+	assert.match(patched, /thinkingComponent=hidden\?hiddenThinkingRow\(this,runIndex\)/);
+	assert.match(patched, /hiddenThinkingToggle\(this,runIndex,!hidden\)/);
+	assert.match(patched, /function hiddenThinkingNewBurst/);
+	assert.match(patched, /addMessageToChat\(message,options\)\{message\.role==="user"&&hiddenThinkingNewBurst\(\);switch\(message\.role\)\{/);
+	assert.match(patched, /this\.chatContainer\.clear\(\),hiddenThinkingNewBurst\(\),this\.renderInitialMessages/);
+	assert.ok(!patched.includes("this.hiddenThinkingLabel)),this.outputPad,0)"));
+});
+
+test("foldHiddenThinking returns undefined when the row is absent", () => {
+	assert.equal(foldHiddenThinking("nothing here"), undefined);
+});
+
+interface FakeThinkingMessage {
+	hiddenThinkingLabel: string;
+	outputPad: number;
+	lastMessage: string | undefined;
+	thinkingVisibilityOverrides: Map<number, boolean>;
+	invalidations: number;
+	updates: number;
+	invalidate(): void;
+	updateContent(message: string): void;
+}
+
+interface HiddenThinkingFold {
+	hiddenThinkingRow(owner: FakeThinkingMessage, runIndex: number): { render(width: number): string[] };
+	hiddenThinkingNewBurst(): void;
+	hiddenThinkingToggle(owner: FakeThinkingMessage, runIndex: number, show: boolean): void;
+}
+
+class FakeText {
+	readonly text: string;
+	readonly pad: number;
+
+	constructor(text: string, pad = 0) {
+		this.text = text;
+		this.pad = pad;
+	}
+
+	render(): string[] {
+		return [`${" ".repeat(this.pad)}${this.text}`];
+	}
+}
+
+function fakeMessage(label = "∴ thinking · click to expand"): FakeThinkingMessage {
+	return {
+		hiddenThinkingLabel: label,
+		outputPad: 1,
+		lastMessage: "message",
+		thinkingVisibilityOverrides: new Map<number, boolean>(),
+		invalidations: 0,
+		updates: 0,
+		invalidate() {
+			this.invalidations += 1;
+		},
+		updateContent() {
+			this.updates += 1;
+		},
+	};
+}
+
+function loadFold(): HiddenThinkingFold {
+	const factory = new Function(
+		"theme",
+		"Text",
+		`${THINKING_FOLD_HELPERS}\nreturn { hiddenThinkingRow, hiddenThinkingNewBurst, hiddenThinkingToggle };`,
+	);
+	const theme = { italic: (text: string) => text, fg: (_color: string, text: string) => text };
+	return factory(theme, FakeText) as HiddenThinkingFold;
+}
+
+test("one row draws a burst of thinking and counts the rest into it", () => {
+	const fold = loadFold();
+	const first = fakeMessage();
+	const second = fakeMessage();
+	const head = fold.hiddenThinkingRow(first, 0);
+	assert.deepEqual(head.render(80), [" ∴ thinking · click to expand"]);
+
+	const follower = fold.hiddenThinkingRow(second, 0);
+	assert.deepEqual(follower.render(80), []);
+	assert.equal(first.invalidations, 1);
+	assert.deepEqual(head.render(80), [" ∴ thinking ×2 · click to expand"]);
+
+	assert.equal(fold.hiddenThinkingRow(first, 0), head);
+	assert.deepEqual(head.render(80), [" ∴ thinking ×2 · click to expand"]);
+});
+
+test("a new turn starts a burst of its own", () => {
+	const fold = loadFold();
+	const first = fakeMessage();
+	const head = fold.hiddenThinkingRow(first, 0);
+	fold.hiddenThinkingRow(fakeMessage(), 0);
+
+	fold.hiddenThinkingNewBurst();
+	const nextHead = fold.hiddenThinkingRow(fakeMessage(), 0);
+	assert.deepEqual(nextHead.render(80), [" ∴ thinking · click to expand"]);
+	assert.deepEqual(head.render(80), [" ∴ thinking ×2 · click to expand"]);
+});
+
+test("clicking a folded row expands every thinking run in the burst", () => {
+	const fold = loadFold();
+	const first = fakeMessage();
+	const second = fakeMessage();
+	fold.hiddenThinkingRow(first, 0);
+	fold.hiddenThinkingRow(second, 0);
+
+	fold.hiddenThinkingToggle(first, 0, false);
+	assert.equal(first.thinkingVisibilityOverrides.get(0), false);
+	assert.equal(second.thinkingVisibilityOverrides.get(0), false);
+	assert.equal(first.updates, 1);
+	assert.equal(second.updates, 1);
+});
+
+test("a patch that breaks the bundle is rolled back", (t) => {
+	const pkgDir = mkdtempSync(join(tmpdir(), "pi-patch-runtime-"));
+	t.after(() => rmSync(pkgDir, { recursive: true, force: true }));
+	const chunksDir = join(pkgDir, "dist", "bundle", "chunks");
+	mkdirSync(chunksDir, { recursive: true });
+	const chunkPath = join(chunksDir, "interactive.js");
+	// The thinking helpers land before the zone constants, so a for-header there turns the file invalid.
+	writeFileSync(chunkPath, chunkSource().replace(`${zoneAnchor},OSC133_ZONE_END="x";`, `for(${zoneAnchor};0;){}`), "utf8");
+
+	assert.throws(() => patchRuntime(pkgDir), /no longer parses/);
+	const restored = readFileSync(chunkPath, "utf8");
+	assert.ok(!restored.includes("hiddenThinkingBurst"));
 });

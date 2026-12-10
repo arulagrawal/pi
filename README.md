@@ -135,9 +135,10 @@ To add an extension, create `extensions/<name>/index.ts` with a default export `
 
 ### Pi bundle patches
 
-[patches/runtime.ts](patches/runtime.ts) edits two strings in the installed Pi bundle, because Pi has no extension hook for them:
+[patches/runtime.ts](patches/runtime.ts) edits a few strings in the installed Pi bundle, because Pi has no extension hook for them:
 
 - The startup `[Extension issues]` block collapses to one line that expands with `Ctrl+O`.
 - Queued message rows read `Queued for the next step` and `Queued until this turn ends` instead of `Steering` and `Follow-up`.
+- Hidden thinking folds a turn into one `∴ thinking ×N` row, and clicking the row reveals that turn's thinking.
 
 `npm install` applies them in a `postinstall` step, and the Nix build applies them when it assembles `node_modules`. A Pi release that moves a target makes the patch fail loudly, and `npm run update` stops there.

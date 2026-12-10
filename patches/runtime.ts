@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Patches the bundled pi-coding-agent at Nix build time.
 // Usage: node patch-runtime.ts <pi-coding-agent package dir>
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -36,6 +37,85 @@ export function collapseExtensionIssues(source: string): string | undefined {
 	return source.replace(EXTENSION_ISSUES_BLOCK, COLLAPSED_EXTENSION_ISSUES_BLOCK);
 }
 
+/**
+ * Pi draws one label row per hidden thinking run, so a turn that reasons between
+ * tool calls stacks a column of identical rows. These helpers keep the first and
+ * count the rest into it, the way a run of tool calls folds into one row.
+ */
+export const THINKING_FOLD_HELPERS = `let hiddenThinkingBurst={rows:[]};
+function hiddenThinkingNewBurst(){hiddenThinkingBurst={rows:[]}}
+function hiddenThinkingLabelFor(label,count){
+	let mark=" \u00d7"+count,cut=label.indexOf(" \u00b7 ");
+	if(count<2)return label;
+	return cut===-1?label+mark:label.slice(0,cut)+mark+label.slice(cut);
+}
+/** The row for one hidden thinking run. It draws only as the head of its burst. */
+function hiddenThinkingRow(owner,runIndex){
+	let rows=owner.hiddenThinkingRows||(owner.hiddenThinkingRows=new Map),row=rows.get(runIndex);
+	if(row)return row;
+	let burst=hiddenThinkingBurst;
+	row={owner,runIndex,burst,invalidate(){},render(width){
+		if(burst.rows[0]!==row)return[];
+		let label=hiddenThinkingLabelFor(owner.hiddenThinkingLabel,burst.rows.length);
+		return new Text(theme.italic(theme.fg("thinkingText",label)),owner.outputPad,0).render(width);
+	}};
+	rows.set(runIndex,row),burst.rows.push(row);
+	if(burst.rows.length>1)burst.rows[0].owner.invalidate();
+	return row;
+}
+/** A click on the head row shows or hides every message the row counted in. */
+function hiddenThinkingToggle(owner,runIndex,hidden){
+	let row=owner.hiddenThinkingRows&&owner.hiddenThinkingRows.get(runIndex),members=row?row.burst.rows:[{owner,runIndex}];
+	for(let member of members){
+		member.owner.thinkingVisibilityOverrides.set(member.runIndex,hidden);
+		if(member.owner.lastMessage)member.owner.updateContent(member.owner.lastMessage);
+	}
+}
+`;
+
+const HIDDEN_THINKING_ROW =
+	'thinkingComponent=hidden?new Text(theme.italic(theme.fg("thinkingText",this.hiddenThinkingLabel)),this.outputPad,0):markdownBlock(';
+const HIDDEN_THINKING_ROW_FOLDED = "thinkingComponent=hidden?hiddenThinkingRow(this,runIndex):markdownBlock(";
+
+const HIDDEN_THINKING_CLICK =
+	'addVisibleChild(new MouseRegion(thinkingComponent,event=>{if(!(event.type!=="click"||event.button!=="left"))return this.thinkingVisibilityOverrides.set(runIndex,!hidden),this.lastMessage&&this.updateContent(this.lastMessage),{handled:!0}})),needsSpacer=!0';
+// A run that already drew its burst head adds no row, and no spacer, of its own.
+const HIDDEN_THINKING_CLICK_FOLDED = [
+	"if(!(thinkingComponent.burst&&thinkingComponent.burst.rows[0]!==thinkingComponent)){",
+	"addVisibleChild(new MouseRegion(thinkingComponent,event=>{",
+	'if(!(event.type!=="click"||event.button!=="left"))return hiddenThinkingToggle(this,runIndex,!hidden),{handled:!0}',
+	"})),needsSpacer=!0}",
+].join("");
+
+/** Inserted before the zone constants so the helpers precede the component that calls them. */
+const THINKING_FOLD_ANCHOR = 'var OSC133_ZONE_START="\\x1B]133;A\\x07"';
+
+/** Every added message goes through here, so a user turn ends the burst on resume too. */
+const ADD_MESSAGE_TO_CHAT = "addMessageToChat(message,options){switch(message.role){";
+const ADD_MESSAGE_TO_CHAT_RESET = 'addMessageToChat(message,options){message.role==="user"&&hiddenThinkingNewBurst();switch(message.role){';
+const TRANSCRIPT_RESET = "this.chatContainer.clear(),";
+
+function replaceOnce(source: string, from: string, to: string, what: string): string {
+	const first = source.indexOf(from);
+	if (first === -1) throw new Error(`[thinking fold] ${what} not found; update patches/runtime.ts for this pi version.`);
+	if (source.indexOf(from, first + 1) !== -1) throw new Error(`[thinking fold] ${what} appears more than once.`);
+	return source.slice(0, first) + to + source.slice(first + from.length);
+}
+
+/**
+ * A burst ends with the user's next message or a rebuilt transcript, so a redrawn
+ * message never joins a burst whose head row belongs to a dead component.
+ */
+export function foldHiddenThinking(source: string): string | undefined {
+	if (!source.includes(HIDDEN_THINKING_ROW)) return undefined;
+	let next = replaceOnce(source, HIDDEN_THINKING_ROW, HIDDEN_THINKING_ROW_FOLDED, "hidden thinking row");
+	next = replaceOnce(next, HIDDEN_THINKING_CLICK, HIDDEN_THINKING_CLICK_FOLDED, "hidden thinking click handler");
+	next = replaceOnce(next, THINKING_FOLD_ANCHOR, `${THINKING_FOLD_HELPERS}${THINKING_FOLD_ANCHOR}`, "zone constants anchor");
+	next = replaceOnce(next, ADD_MESSAGE_TO_CHAT, ADD_MESSAGE_TO_CHAT_RESET, "add message");
+	if (!next.includes(TRANSCRIPT_RESET)) throw new Error("[thinking fold] transcript reset not found; update patches/runtime.ts for this pi version.");
+	return next.split(TRANSCRIPT_RESET).join(`${TRANSCRIPT_RESET}hiddenThinkingNewBurst(),`);
+}
+
 export function relabelQueuedMessages(source: string): string | undefined {
 	const pending = QUEUED_LABELS.filter(([from]) => source.includes(from));
 	if (pending.length === 0) return undefined;
@@ -62,7 +142,28 @@ const PATCHES: readonly Patch[] = [
 		already: STEERING_LABEL[1],
 		apply: relabelQueuedMessages,
 	},
+	{
+		name: "thinking fold",
+		detect: HIDDEN_THINKING_ROW,
+		already: HIDDEN_THINKING_ROW_FOLDED,
+		apply: foldHiddenThinking,
+	},
 ];
+
+/** A replacement that lands in the wrong place turns valid bytes into invalid code, so parse it. */
+function assertParses(path: string, original: string, name: string): void {
+	try {
+		execFileSync(process.execPath, ["--check", path], { stdio: "pipe" });
+	} catch (error) {
+		writeFileSync(path, original, "utf8");
+		throw new Error(`[${name}] the patched bundle no longer parses, so it is restored. ${stderrOf(error)}`);
+	}
+}
+
+function stderrOf(error: unknown): string {
+	const stderr: unknown = error instanceof Error && "stderr" in error ? error.stderr : undefined;
+	return String(stderr ?? (error instanceof Error ? error.message : error)).trim();
+}
 
 function patchChunks(chunksDir: string, patch: Patch): string[] {
 	const patched: string[] = [];
@@ -79,6 +180,7 @@ function patchChunks(chunksDir: string, patch: Patch): string[] {
 		const next = patch.apply(source);
 		if (next === undefined) continue;
 		writeFileSync(path, next, "utf8");
+		assertParses(path, source, patch.name);
 		patched.push(path);
 	}
 	if (patched.length + alreadyPatched.length !== 1) {
