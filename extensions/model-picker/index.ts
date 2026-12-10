@@ -26,6 +26,9 @@ import {
 	filterProviderGroups,
 	formatContextWindow,
 	matchesSearchTokens,
+	modelHaystack,
+	modelsMatch,
+	providerHaystack,
 	type PickerView,
 	type ProviderGroup,
 	resolveModelCommandIntent,
@@ -44,8 +47,10 @@ interface DefaultModelSetting {
 	readonly id: string;
 }
 
+type ModelCommit = "session" | "default";
+
 type PickerOutcome =
-	| { readonly kind: "select"; readonly model: Model<Api>; readonly persistDefault: boolean }
+	| { readonly kind: "select"; readonly model: Model<Api>; readonly commit: ModelCommit }
 	| { readonly kind: "cancel" };
 
 const MAX_VISIBLE_ROWS = 10;
@@ -85,14 +90,6 @@ function writeDefaultModelSetting(model: Model<Api>): boolean {
 	} catch {
 		return false;
 	}
-}
-
-function modelsMatch(
-	a: { readonly provider: string; readonly id: string } | undefined,
-	b: { readonly provider: string; readonly id: string } | undefined,
-): boolean {
-	if (!a || !b) return false;
-	return a.provider.toLowerCase() === b.provider.toLowerCase() && a.id.toLowerCase() === b.id.toLowerCase();
 }
 
 function padBetween(left: string, right: string, width: number): string {
@@ -211,9 +208,8 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 
 	private openProvider(group: ProviderGroup<Model<Api>>): void {
 		const providerQuery = this.view.level === "providers" ? this.view.query.trim() : "";
-		const providerMetaHaystack = `${group.displayName} ${group.providerId} ${group.aliases.join(" ")}`;
 		const carryQuery =
-			providerQuery.length > 0 && !matchesSearchTokens(providerMetaHaystack, providerQuery)
+			providerQuery.length > 0 && !matchesSearchTokens(providerHaystack(group), providerQuery)
 				? providerQuery
 				: "";
 
@@ -246,13 +242,36 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 		this.tui.requestRender();
 	}
 
+	private completeSelection(commit: ModelCommit): void {
+		const selected = this.getFilteredModels()[this.view.selectedIndex];
+		if (selected) this.onComplete({ kind: "select", model: selected, commit });
+	}
+
+	private selectCurrent(): void {
+		if (this.view.level === "providers") {
+			const selected = this.getFilteredProviders()[this.view.selectedIndex];
+			if (selected) this.openProvider(selected);
+			return;
+		}
+		this.completeSelection("session");
+	}
+
+	private isBackKey(data: string): boolean {
+		if (matchesKey(data, Key.escape)) return true;
+		return (
+			this.view.level === "models" &&
+			this.searchInput.getValue().length === 0 &&
+			(matchesKey(data, Key.left) || matchesKey(data, Key.backspace))
+		);
+	}
+
 	handleInput(data: string): void {
 		if (matchesKey(data, Key.ctrl("c"))) {
 			this.onComplete({ kind: "cancel" });
 			return;
 		}
 
-		if (matchesKey(data, Key.escape)) {
+		if (this.isBackKey(data)) {
 			if (this.view.level === "models") {
 				this.goBackToProviders();
 			} else {
@@ -282,22 +301,12 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 		}
 
 		if (matchesKey(data, Key.enter) || matchesKey(data, Key.return)) {
-			if (this.view.level === "providers") {
-				const providers = this.getFilteredProviders();
-				const selected = providers[this.view.selectedIndex];
-				if (selected) this.openProvider(selected);
-			} else {
-				const models = this.getFilteredModels();
-				const selected = models[this.view.selectedIndex];
-				if (selected) this.onComplete({ kind: "select", model: selected, persistDefault: false });
-			}
+			this.selectCurrent();
 			return;
 		}
 
 		if (matchesKey(data, Key.ctrl("s")) && this.view.level === "models") {
-			const models = this.getFilteredModels();
-			const selected = models[this.view.selectedIndex];
-			if (selected) this.onComplete({ kind: "select", model: selected, persistDefault: true });
+			this.completeSelection("default");
 			return;
 		}
 
@@ -306,18 +315,7 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 			matchesKey(data, Key.right) &&
 			this.searchInput.getValue().length === 0
 		) {
-			const providers = this.getFilteredProviders();
-			const selected = providers[this.view.selectedIndex];
-			if (selected) this.openProvider(selected);
-			return;
-		}
-
-		if (
-			this.view.level === "models" &&
-			(matchesKey(data, Key.left) || matchesKey(data, Key.backspace)) &&
-			this.searchInput.getValue().length === 0
-		) {
-			this.goBackToProviders();
+			this.selectCurrent();
 			return;
 		}
 
@@ -335,6 +333,22 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 		const half = Math.floor(MAX_VISIBLE_ROWS / 2);
 		const start = Math.max(0, Math.min(selectedIndex - half, total - MAX_VISIBLE_ROWS));
 		return { start, end: start + MAX_VISIBLE_ROWS };
+	}
+
+	private renderList<T>(
+		rows: readonly T[],
+		selectedIndex: number,
+		renderRow: (row: T, isSelected: boolean) => string,
+	): void {
+		const { start, end } = this.renderWindowBounds(rows.length, selectedIndex);
+		for (let i = start; i < end; i++) {
+			this.listContainer.addChild(new Text(renderRow(rows[i]!, i === selectedIndex), 0, 0));
+		}
+		if (rows.length > MAX_VISIBLE_ROWS) {
+			this.listContainer.addChild(
+				new Text(this.theme.fg("dim", `  (${selectedIndex + 1}/${rows.length})`), 0, 0),
+			);
+		}
 	}
 
 	private refreshView(): void {
@@ -361,10 +375,7 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 				return;
 			}
 
-			const { start, end } = this.renderWindowBounds(providers.length, selectedIndex);
-			for (let i = start; i < end; i++) {
-				const group = providers[i]!;
-				const isSelected = i === selectedIndex;
+			this.renderList(providers, selectedIndex, (group, isSelected) => {
 				const cursor = isSelected ? this.theme.fg("accent", "› ") : "  ";
 				const nameText = isSelected
 					? this.theme.fg("accent", this.theme.bold(group.displayName))
@@ -381,15 +392,8 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 					isSelected ? "text" : "dim",
 					`${shownCount} ${group.models.length === 1 ? "model" : "models"} →`,
 				);
-				const line = padBetween(`${cursor}${nameText}${activeMark}`, rightMeta, rowWidth);
-				this.listContainer.addChild(new Text(line, 0, 0));
-			}
-
-			if (providers.length > MAX_VISIBLE_ROWS) {
-				this.listContainer.addChild(
-					new Text(this.theme.fg("dim", `  (${selectedIndex + 1}/${providers.length})`), 0, 0),
-				);
-			}
+				return padBetween(`${cursor}${nameText}${activeMark}`, rightMeta, rowWidth);
+			});
 			return;
 		}
 
@@ -420,10 +424,7 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 			return;
 		}
 
-		const { start, end } = this.renderWindowBounds(models.length, selectedIndex);
-		for (let i = start; i < end; i++) {
-			const model = models[i]!;
-			const isSelected = i === selectedIndex;
+		this.renderList(models, selectedIndex, (model, isSelected) => {
 			const isActive = modelsMatch(model, this.activeModel);
 			const isDefault = modelsMatch(model, this.defaultModel);
 
@@ -438,15 +439,8 @@ class ProviderModelPickerComponent extends Container implements Focusable {
 			if (model.reasoning) metaParts.push("thinking");
 			const rightMeta = metaParts.length > 0 ? this.theme.fg("dim", metaParts.join(" · ")) : "";
 
-			const line = padBetween(`${cursor}${modelLabel}${activeMark}${defaultBadge}`, rightMeta, rowWidth);
-			this.listContainer.addChild(new Text(line, 0, 0));
-		}
-
-		if (models.length > MAX_VISIBLE_ROWS) {
-			this.listContainer.addChild(
-				new Text(this.theme.fg("dim", `  (${selectedIndex + 1}/${models.length})`), 0, 0),
-			);
-		}
+			return padBetween(`${cursor}${modelLabel}${activeMark}${defaultBadge}`, rightMeta, rowWidth);
+		});
 	}
 }
 
@@ -457,14 +451,14 @@ export default function groupedModelPickerExtension(pi: ExtensionAPI): void {
 	async function applySelectedModel(
 		ctx: ExtensionContext,
 		model: Model<Api>,
-		persistDefault: boolean,
+		commit: ModelCommit,
 	): Promise<void> {
 		const ok = await pi.setModel(model);
 		if (!ok) {
 			ctx.ui.notify(`Cannot switch to ${model.provider}/${model.id}: missing credentials.`, "error");
 			return;
 		}
-		if (persistDefault) {
+		if (commit === "default") {
 			const saved = writeDefaultModelSetting(model);
 			ctx.ui.notify(
 				saved
@@ -491,7 +485,7 @@ export default function groupedModelPickerExtension(pi: ExtensionAPI): void {
 		});
 
 		if (intent.kind === "select") {
-			await applySelectedModel(ctx, intent.model, false);
+			await applySelectedModel(ctx, intent.model, "session");
 			return;
 		}
 
@@ -522,7 +516,7 @@ export default function groupedModelPickerExtension(pi: ExtensionAPI): void {
 					),
 			);
 			if (outcome?.kind === "select") {
-				await applySelectedModel(ctx, outcome.model, outcome.persistDefault);
+				await applySelectedModel(ctx, outcome.model, outcome.commit);
 			}
 		} finally {
 			pickerOpen = false;
