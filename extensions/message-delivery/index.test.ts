@@ -72,6 +72,7 @@ test("the immediate prefix is added once", () => {
 	const once = withImmediatePrefix("stop");
 	assert.equal(once, `${IMMEDIATE_PREFIX} stop`);
 	assert.equal(withImmediatePrefix(once), once);
+	assert.equal(withImmediatePrefix("/compact"), "/compact");
 });
 
 test("images travel with the text as content parts", () => {
@@ -183,6 +184,16 @@ test("ctrl+q interrupts the model and sends the queued text now", async () => {
 	assert.equal(fake.userMessages[1]?.text, `${IMMEDIATE_PREFIX} hold on`);
 	assert.equal(holder.editorState.text, "");
 	assert.match(holder.notifications.at(-1)?.message ?? "", /Interrupted the model and sent now/);
+});
+
+test("ctrl+q sends a slash command without the interrupt prefix", async () => {
+	const { fake, holder } = setup({ editorText: "/compact", idle: false });
+
+	await fake.fireShortcut("ctrl+q", holder.ctx);
+
+	assert.equal(holder.editorState.aborts, 1);
+	assert.equal(fake.userMessages.length, 1);
+	assert.equal(fake.userMessages[0]?.text, "/compact");
 });
 
 test("ctrl+q does nothing when there is nothing to send", async () => {

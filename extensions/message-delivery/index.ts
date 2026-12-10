@@ -10,9 +10,9 @@ import {
 	deliveryForRoute,
 	EMPTY_COUNTS,
 	formatQueueNotice,
-	IMMEDIATE_PREFIX,
 	routeStreamingInput,
 	SEND_NOW_KEY,
+	withImmediatePrefix,
 	type QueueCounts,
 } from "./delivery.ts";
 
@@ -68,7 +68,7 @@ async function sendNow(
 	}
 
 	ctx.ui.setEditorText("");
-	const text = pending.startsWith("/") ? pending : `${IMMEDIATE_PREFIX} ${pending}`;
+	const text = withImmediatePrefix(pending);
 	pi.sendUserMessage(text, { expandPromptTemplates: true });
 	return { counts: EMPTY_COUNTS, interrupted: true, sent: true };
 }
