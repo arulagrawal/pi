@@ -1,6 +1,6 @@
 # Provider routing and ban-safety guidance
 
-Do not put consumer subscription logins for Google Antigravity, Anthropic Claude, or OpenAI Codex behind CLIProxyAPI. `pi-cpa` registers every model a key exposes and does not filter by vendor, so the CPA backend must not expose subscription-backed models to the keys you add. Each subscription provider runs through its official local CLI, SDK, or native Pi sign-in instead.
+Do not put consumer subscription logins for Google Antigravity, Anthropic Claude, or OpenAI Codex behind CLIProxyAPI. The `cpa` extension registers every model a key exposes and does not filter by vendor, so the CPA backend must not expose subscription-backed models to the keys you add. Each subscription provider runs through its official local CLI, SDK, or native Pi sign-in instead.
 
 ## Google Antigravity and Gemini
 

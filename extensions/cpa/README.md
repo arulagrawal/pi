@@ -1,12 +1,8 @@
-# pi-cpa
+# cpa
 
 A [Pi](https://github.com/earendil-works/pi) extension that connects Pi to a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) (CPA) instance. Add one key at a time with `/login`. Pi asks the server which models each key can use and registers them as a provider.
 
-## Install
-
-```bash
-pi install git:github.com/arulagrawal/pi-cpa
-```
+This extension ships with [arulagrawal/pi](../../README.md). It used to live in its own repository, `pi-cpa`.
 
 ## Add a key
 
@@ -44,8 +40,4 @@ Keys live in `<pi agent dir>/cpa-accounts.json` with mode `0600`, next to Pi's `
 
 ## Development
 
-```bash
-npm install
-npm test
-npm run typecheck
-```
+Run `npm run check` from the repository root. Tests for this extension are `accounts.test.ts` and `index.test.ts` in this directory.
