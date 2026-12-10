@@ -173,6 +173,7 @@ export interface FakeCtxOptions {
 	readonly editorText?: string;
 	readonly idle?: boolean;
 	readonly model?: { provider: string; id: string; reasoning?: boolean } | undefined;
+	readonly thinkingLevel?: string;
 	readonly models?: readonly any[];
 	readonly providerDisplayNames?: Record<string, string>;
 	readonly apiKeyResult?: unknown;
@@ -231,6 +232,7 @@ export function createFakeCtx(options: FakeCtxOptions = {}): FakeCtx {
 		cwd: options.cwd ?? "/tmp/fake-cwd",
 		hasUI: options.hasUI ?? true,
 		model: options.model,
+		thinkingLevel: options.thinkingLevel,
 		isIdle: () => editorState.idle,
 		abort: () => {
 			editorState.aborts += 1;
@@ -268,6 +270,12 @@ export function createFakeCtx(options: FakeCtxOptions = {}): FakeCtx {
 		modelRegistry: {
 			getAvailable() {
 				return models;
+			},
+			find(provider: string, modelId: string) {
+				return models.find(
+					(model: { provider?: string; id?: string }) =>
+						model.provider === provider && model.id === modelId,
+				);
 			},
 			getProviderDisplayName(providerId: string) {
 				return options.providerDisplayNames?.[providerId] ?? providerId;

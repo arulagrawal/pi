@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { readSessionDefaults, sessionDefaultsPath } from "../src/session-defaults.ts";
 import { createFakeCtx, createFakePi } from "./support/fake-pi.ts";
 import { loadExtension } from "./support/pi-runtime.ts";
 
@@ -412,4 +413,64 @@ test("session_shutdown leaves the antigravity config alone outside agy plan mode
 
 	const config = JSON.parse(readFileSync(join(agentDir, "antigravity.json"), "utf8"));
 	assert.deepEqual(config, { agyExecutionMode: "default" });
+});
+/**
+ * `/new` tears down the runtime and rebinds extensions against an empty session,
+ * so the mode has to survive through the persisted defaults rather than session entries.
+ */
+function rebindForNewSession(flags: Record<string, unknown> = {}) {
+	const replacement = createFakePi({ flags });
+	(extension.default as (pi: unknown) => void)(replacement.api);
+	const holder = createFakeCtx({ cwd: "/home/arul/repos/pi", model: CLAUDE_MODEL });
+	return { fake: replacement, holder };
+}
+
+async function fireNewSessionStart(fake: ReturnType<typeof createFakePi>, ctx: any, reason = "new") {
+	await fake.fireEvent("session_start", { type: "session_start", reason }, ctx);
+}
+
+test("/new keeps the selected mode instead of resetting to normal", async (t) => {
+	const { fake, ctx } = setup(t);
+	await fake.fireEvent("session_start", {}, ctx);
+	await fake.fireCommand("mode", "poteto", ctx);
+
+	const { fake: replacement, holder } = rebindForNewSession();
+	await fireNewSessionStart(replacement, holder.ctx);
+
+	assert.equal(holder.statuses.get("mode"), "mode: poteto");
+});
+
+test("/new keeps the mode off after switching back to normal", async (t) => {
+	const { fake, ctx } = setup(t);
+	await fake.fireEvent("session_start", {}, ctx);
+	await fake.fireCommand("mode", "poteto", ctx);
+	await fake.fireCommand("mode", "normal", ctx);
+
+	const { fake: replacement, holder } = rebindForNewSession();
+	await fireNewSessionStart(replacement, holder.ctx);
+
+	assert.equal(holder.statuses.get("mode"), "mode: normal");
+});
+
+test("a fresh startup resolves the flag instead of replaying the /new store", async (t) => {
+	const { fake, ctx, agentDir } = setup(t);
+	await fake.fireEvent("session_start", {}, ctx);
+	await fake.fireCommand("mode", "poteto", ctx);
+
+	const { fake: replacement, holder } = rebindForNewSession();
+	await fireNewSessionStart(replacement, holder.ctx, "startup");
+
+	assert.equal(holder.statuses.get("mode"), "mode: normal");
+	assert.equal(readSessionDefaults(sessionDefaultsPath(agentDir)).mode, "normal");
+});
+
+test("an explicit mode choice in a --poteto process survives /new", async (t) => {
+	const { fake, ctx } = setup(t, { potetoFlag: true });
+	await fake.fireEvent("session_start", {}, ctx);
+	await fake.fireCommand("mode", "normal", ctx);
+
+	const { fake: replacement, holder } = rebindForNewSession({ poteto: true });
+	await fireNewSessionStart(replacement, holder.ctx);
+
+	assert.equal(holder.statuses.get("mode"), "mode: normal");
 });

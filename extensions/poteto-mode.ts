@@ -23,6 +23,11 @@ import {
 	type EffortLevel,
 	type ModeEntryData,
 } from "../src/mode-state.ts";
+import {
+	readSessionDefaults,
+	sessionDefaultsPath,
+	writeSessionDefaults,
+} from "../src/session-defaults.ts";
 
 const MODE_STATUS_KEY = "mode";
 const MODE_ENTRY_TYPE = "poteto-mode";
@@ -51,6 +56,7 @@ type LocalPlanState =
 
 export default function potetoModeExtension(pi: ExtensionAPI): void {
 	const agentDir = getAgentDir();
+	const defaultsPath = sessionDefaultsPath(agentDir);
 	let activeMode: AgentMode = "normal";
 	let planOverlay: LocalPlanState = { kind: "none" };
 	let pstackSkillPath = findPotetoSkillPath(agentDir);
@@ -69,6 +75,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	function persistMode(): void {
 		const data: ModeEntryData = { mode: activeMode };
 		pi.appendEntry(MODE_ENTRY_TYPE, data);
+		writeSessionDefaults(defaultsPath, { mode: activeMode });
 	}
 
 	function currentCycleMode(ctx: ExtensionContext): CycleMode {
@@ -329,19 +336,25 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		};
 	});
 
-	pi.on("session_start", async (_event, ctx) => {
+	pi.on("session_start", async (event, ctx) => {
 		pstackSkillPath = findPotetoSkillPath(agentDir);
-		let restoredMode: AgentMode = pi.getFlag("poteto") === true ? "poteto" : "normal";
+		const flaggedMode: AgentMode = pi.getFlag("poteto") === true ? "poteto" : "normal";
+		let entryMode: AgentMode | undefined;
 
 		for (const entry of ctx.sessionManager.getEntries()) {
 			const record = entry as { type?: string; customType?: string; data?: Partial<ModeEntryData> };
 			if (record.type === "custom" && record.customType === MODE_ENTRY_TYPE && record.data?.mode) {
 				const parsed = parseAgentMode(record.data.mode);
-				if (parsed) restoredMode = parsed;
+				if (parsed) entryMode = parsed;
 			}
 		}
 
-		activeMode = restoredMode;
+		// A new session has no mode entry yet, so reuse the mode the user last selected.
+		const storedMode = event.reason === "new" ? readSessionDefaults(defaultsPath).mode : undefined;
+
+		activeMode = entryMode ?? storedMode ?? flaggedMode;
+		// Keep the store aligned so a later /new replays the same mode.
+		writeSessionDefaults(defaultsPath, { mode: activeMode });
 		planOverlay = { kind: "none" };
 		syncStatus(ctx);
 	});

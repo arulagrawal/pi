@@ -10,6 +10,7 @@
   "pi": {
     "extensions": [
       "./extensions/poteto-mode.ts",
+      "./extensions/session-defaults.ts",
       "./extensions/pasted-image-chips.ts",
       "./extensions/minimal-statusline.ts",
       "./extensions/minimal-tool-calls.ts",
