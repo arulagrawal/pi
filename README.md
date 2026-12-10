@@ -94,7 +94,14 @@ Files in `config/` are copied into the agent directory only while you have not e
 
 ### pstack
 
-[pstack](https://github.com/arulagrawal/pstack) supplies the skills that `poteto` mode points the model at. The settings template installs it as a git package pinned to one commit (`git:github.com/arulagrawal/pstack@<sha>`) and adds its `pi/skills` directory to `skills`. Only the skills load: pstack's own Pi extension is not enabled, because its agent tools would collide with `pi-subagents` and `pi-ask-question-lite`. Pi clones the pinned commit on first launch, so the first start needs network access. `npm run update` moves the pin to pstack's current `HEAD`. When Pi has not loaded a `poteto-mode` skill, poteto mode falls back to a generic instruction.
+[pstack](https://github.com/arulagrawal/pstack) is loaded as a Pi package pinned to one commit (`git:github.com/arulagrawal/pstack@<sha>` in the settings template). Its manifest provides both the skills and the Pi extension. Pi clones the pinned commit on first launch, so the first start needs network access, and `npm run update` moves the pin to pstack's current `HEAD`.
+
+What the extension adds, and how it fits this config:
+
+- **Tools and commands:** `agent`, `send_message`, `list_agents`, `stop_agent`, `/pstack-agents`, `ask_user_question`, `schedule_wakeup`, `/loop`. The pstack skills (`arena`, `swarm`, `interrogate`, `how`, `why`) call these, so fan-out and independent reviews run instead of degrading to one pass. They sit beside `pi-subagents` (`subagent`, used for the `agy-*` profiles) and `pi-ask-question-lite` (`ask`) without name clashes.
+- **Models:** pstack's family aliases (`opus`, `sonnet`, `haiku`) resolve to the session's own provider when it serves the same model ids, so a `claude-bridge` session runs children on `claude-bridge/*` instead of failing with `No API key found for anthropic`.
+- **Mandate:** pstack's session-start mandate is added to the system prompt only in `poteto` mode. The `modes` extension emits `pstack:session-hook` on every mode change. The skill-path note, the Pi tool mapping, and the parallel-calls note are always added.
+- **Children:** each agent is a `pi --mode rpc` process started through the same `bin/pi` launcher, so it loads the same packages and settings.
 
 ## Antigravity
 

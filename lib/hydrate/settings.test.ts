@@ -88,3 +88,14 @@ test("a package the template pins replaces the user's older pin of it", () => {
 	});
 	assert.deepEqual(merged.packages, [ROOT, "git:github.com/arulagrawal/pstack@abc123", "npm:other"]);
 });
+
+test("a skills path that a package now provides is dropped from existing settings", () => {
+	const merged = mergeSettings({
+		template: { packages: ["git:github.com/arulagrawal/pstack@abc123"] },
+		existing: { skills: ["git/github.com/arulagrawal/pstack/pi/skills", "my/skills"] },
+		root: ROOT,
+		bundled: [],
+		isConfigRoot: () => false,
+	});
+	assert.deepEqual(merged.skills, ["my/skills"]);
+});

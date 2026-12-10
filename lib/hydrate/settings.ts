@@ -13,6 +13,9 @@ export const CONFIG_PACKAGE_NAME = "arul-pi-config";
 /** Packages that used to be installed separately and now live inside this repository. */
 export const RETIRED_PACKAGES: readonly string[] = ["pi-cpa"];
 
+/** Skill paths that a package now provides itself. Keeping them would load every skill twice. */
+export const RETIRED_SKILL_PATHS: readonly string[] = ["git/github.com/arulagrawal/pstack/pi/skills"];
+
 export interface MergeSettingsInput {
 	readonly existing: JsonObject;
 	readonly template: JsonObject;
@@ -114,7 +117,9 @@ export function mergeSettings(input: MergeSettingsInput): JsonObject {
 	return {
 		...template,
 		...existing,
-		skills: [...new Set([...stringList(template.skills), ...stringList(existing.skills)])],
+		skills: [...new Set([...stringList(template.skills), ...stringList(existing.skills)])].filter(
+			(path) => !RETIRED_SKILL_PATHS.includes(path),
+		),
 		packages,
 	};
 }

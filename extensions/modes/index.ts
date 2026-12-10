@@ -28,6 +28,8 @@ const MODE_STATUS_KEY = "mode";
 const MODE_ENTRY_TYPE = "poteto-mode";
 const MODE_CONTEXT_TYPE = "poteto-mode-context";
 const POTETO_MARKER = "[POTETO MODE ACTIVE]";
+/** Tells the pstack extension, when loaded, whether to add its session-start mandate. Poteto mode only. */
+const PSTACK_SESSION_HOOK_EVENT = "pstack:session-hook";
 
 /** The poteto-mode skill file as Pi loaded it, whichever package or directory provided it. */
 function findPotetoSkillPath(pi: ExtensionAPI): string | undefined {
@@ -56,6 +58,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	function syncStatus(ctx: ExtensionContext): void {
 		const displayed: CycleMode = planOverlay.kind !== "none" ? "plan" : activeMode;
 		ctx.ui.setStatus(MODE_STATUS_KEY, formatModeStatusText(displayed));
+		pi.events.emit(PSTACK_SESSION_HOOK_EVENT, { enabled: activeMode === "poteto" });
 	}
 
 	function persistMode(): void {

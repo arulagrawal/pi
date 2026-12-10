@@ -405,3 +405,15 @@ test("an explicit mode choice in a --poteto process survives /new", async (t) =>
 
 	assert.equal(holder.statuses.get("mode"), "mode: normal");
 });
+
+test("the pstack session hook follows poteto mode", async (t) => {
+	const { fake, ctx } = setup(t);
+	const payloads: unknown[] = [];
+	fake.api.events.on("pstack:session-hook", (payload: unknown) => payloads.push(payload));
+
+	await fake.fireEvent("session_start", {}, ctx);
+	await fake.fireCommand("mode", "poteto", ctx);
+	await fake.fireCommand("mode", "normal", ctx);
+
+	assert.deepEqual(payloads, [{ enabled: false }, { enabled: true }, { enabled: false }]);
+});
