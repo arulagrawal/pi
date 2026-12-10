@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -27,14 +27,18 @@ test("the launcher puts its bin on PATH and defaults agy to the wrapper", () => 
 	assert.equal(env.PI_AGY_BIN, "/opt/cfg/bin/agy-pi");
 });
 
-test("an explicit PI_AGY_BIN or configured agyBin is never replaced", () => {
+test("an explicit PI_AGY_BIN or an existing configured agyBin is never replaced, a stale one is", () => {
 	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", { PI_AGY_BIN: "/mine/agy" }).PI_AGY_BIN, "/mine/agy");
 
 	const agentDir = mkdtempSync(join(tmpdir(), "pi-launcher-"));
 	try {
-		mkdirSync(agentDir, { recursive: true });
-		writeFileSync(join(agentDir, "antigravity.json"), JSON.stringify({ agyBin: "/custom/agy" }));
+		const custom = join(agentDir, "custom-agy");
+		writeFileSync(custom, "");
+		writeFileSync(join(agentDir, "antigravity.json"), JSON.stringify({ agyBin: custom }));
 		assert.equal(launchEnvironment("/opt/cfg", agentDir, {}).PI_AGY_BIN, undefined);
+
+		writeFileSync(join(agentDir, "antigravity.json"), JSON.stringify({ agyBin: join(agentDir, "gone") }));
+		assert.equal(launchEnvironment("/opt/cfg", agentDir, {}).PI_AGY_BIN, "/opt/cfg/bin/agy-pi");
 	} finally {
 		rmSync(agentDir, { recursive: true, force: true });
 	}

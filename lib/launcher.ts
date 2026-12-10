@@ -40,10 +40,13 @@ export function shouldSkipHydration(argv: readonly string[]): boolean {
 	return own.some((arg) => ["--version", "-v", "--help", "-h"].includes(arg));
 }
 
-function configuredAgyBin(agentDir: string): string | undefined {
+/** The `agyBin` the user set, unless it points at a file that no longer exists. */
+function configuredAgyBin(agentDir: string, home: string): string | undefined {
 	try {
 		const config: unknown = JSON.parse(readFileSync(join(agentDir, "antigravity.json"), "utf8"));
-		return isJsonObject(config) && typeof config.agyBin === "string" && config.agyBin.trim() ? config.agyBin : undefined;
+		if (!isJsonObject(config) || typeof config.agyBin !== "string" || !config.agyBin.trim()) return undefined;
+		const path = expandHome(config.agyBin.trim(), home);
+		return existsSync(path) ? path : undefined;
 	} catch {
 		return undefined;
 	}
@@ -57,13 +60,14 @@ export function launchEnvironment(
 	root: string,
 	agentDir: string,
 	env: Readonly<Record<string, string | undefined>>,
+	home: string = homedir(),
 ): Record<string, string | undefined> {
 	const bin = join(root, "bin");
 	const next: Record<string, string | undefined> = {
 		...env,
 		PATH: [bin, env.PATH].filter(Boolean).join(delimiter),
 	};
-	if (!env.PI_AGY_BIN && !configuredAgyBin(agentDir)) next.PI_AGY_BIN = join(bin, "agy-pi");
+	if (!env.PI_AGY_BIN && !configuredAgyBin(agentDir, home)) next.PI_AGY_BIN = join(bin, "agy-pi");
 	return next;
 }
 
