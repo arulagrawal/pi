@@ -92,9 +92,9 @@ Every entry in `dependencies` of [package.json](package.json) is a Pi package th
 
 Files in `config/` are copied into the agent directory only while you have not edited them. Edit the copy in `~/.pi/agent` to keep your version.
 
-### pstack (optional)
+### pstack
 
-The `poteto` mode points the model at the [pstack](https://github.com/arulagrawal/pstack) skills when Pi has loaded a `poteto-mode` skill. pstack is a skill pack, not part of this repository, and the template does not install it. To use it, add the package and its skills directory to your own `settings.json`. Without it, poteto mode falls back to a generic instruction.
+[pstack](https://github.com/arulagrawal/pstack) supplies the skills that `poteto` mode points the model at. The settings template installs it as a git package pinned to one commit (`git:github.com/arulagrawal/pstack@<sha>`) and adds its `pi/skills` directory to `skills`. Only the skills load: pstack's own Pi extension is not enabled, because its agent tools would collide with `pi-subagents` and `pi-ask-question-lite`. Pi clones the pinned commit on first launch, so the first start needs network access. `npm run update` moves the pin to pstack's current `HEAD`. When Pi has not loaded a `poteto-mode` skill, poteto mode falls back to a generic instruction.
 
 ## Antigravity
 
@@ -110,7 +110,7 @@ The `poteto` mode points the model at the [pstack](https://github.com/arulagrawa
 npm run update
 ```
 
-The command moves every dependency (Pi, the bundled packages, TypeScript) to its latest release, runs `npm install`, runs `nix flake update` when Nix is installed, then runs the type check and tests, and `nix flake check` when Nix is available. A single lockfile drives both worlds. The flake reads versions and integrity hashes straight from `package-lock.json`, so there is no hash to copy by hand. After the update, review `git diff -- package.json package-lock.json flake.lock`, commit, and run `npm run install:agent` to switch the local install.
+The command moves every dependency (Pi, the bundled packages, TypeScript) to its latest release, runs `npm install`, runs `nix flake update` when Nix is installed, moves the pstack pin, then runs the type check and tests, and `nix flake check` when Nix is available. A single lockfile drives both worlds. The flake reads versions and integrity hashes straight from `package-lock.json`, so there is no hash to copy by hand. After the update, review `git diff -- package.json package-lock.json flake.lock`, commit, and run `npm run install:agent` to switch the local install.
 
 ## Development
 

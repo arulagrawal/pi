@@ -82,17 +82,24 @@ function stringList(value: unknown): string[] {
 	return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
+function packageName(entry: unknown): string | undefined {
+	const source = packageSource(entry);
+	return source === undefined ? undefined : (npmPackageName(source) ?? gitPackageName(source));
+}
+
 /**
  * Template values are defaults: whatever the user already set wins. `packages` and
- * `skills` are unions, with this config's own packages first and any older copy of
- * them dropped, so a moved checkout or a new Nix store path replaces the stale entry.
+ * `skills` are unions, with this config's own packages first. A package the template
+ * lists, or bundles, replaces any older copy the user has (another pin, a moved checkout,
+ * a previous Nix store path), because the template owns its versions.
  */
 export function mergeSettings(input: MergeSettingsInput): JsonObject {
 	const { existing, template, root, bundled, isConfigRoot } = input;
-	const superseded = new Set([...bundled, ...RETIRED_PACKAGES]);
+	const templatePackages = Array.isArray(template.packages) ? template.packages : [];
+	const listed = templatePackages.flatMap((entry) => packageName(entry) ?? []);
+	const superseded = new Set([...bundled, ...RETIRED_PACKAGES, ...listed]);
 
 	const own: unknown[] = [root, ...bundled.map((name) => join(root, "node_modules", name))];
-	const templatePackages = Array.isArray(template.packages) ? template.packages : [];
 	const existingPackages = Array.isArray(existing.packages) ? existing.packages : [];
 	const kept = existingPackages.filter((entry) => !isSuperseded(entry, superseded, isConfigRoot));
 

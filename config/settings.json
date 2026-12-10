@@ -31,5 +31,11 @@
       "maxRetries": 0
     }
   },
-  "enableSkillCommands": true
+  "enableSkillCommands": true,
+  "packages": [
+    "git:github.com/arulagrawal/pstack@e7d34bfe6664037ad6419691d80434fdd1cd1200"
+  ],
+  "skills": [
+    "git/github.com/arulagrawal/pstack/pi/skills"
+  ]
 }

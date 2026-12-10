@@ -37,3 +37,9 @@ test("every external agent runner profile names an executable in bin/", () => {
 		assert.ok(command && existsSync(join(repo, "bin", command)), `${profile} runs ${command}`);
 	}
 });
+
+test("git packages in the settings template are pinned to a commit", () => {
+	for (const entry of (readJson("config/settings.json").packages ?? []) as string[]) {
+		if (entry.startsWith("git:")) assert.match(entry, /@[0-9a-f]{40}$/, `${entry} must pin a commit`);
+	}
+});

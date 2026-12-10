@@ -77,3 +77,14 @@ test("merge does not list a package twice", () => {
 	});
 	assert.deepEqual(merged.packages, [ROOT, "git:github.com/arulagrawal/pstack"]);
 });
+
+test("a package the template pins replaces the user's older pin of it", () => {
+	const merged = mergeSettings({
+		template: { packages: ["git:github.com/arulagrawal/pstack@abc123"] },
+		existing: { packages: ["git:github.com/arulagrawal/pstack", "git:github.com/arulagrawal/pstack@old", "npm:other"] },
+		root: ROOT,
+		bundled: [],
+		isConfigRoot: () => false,
+	});
+	assert.deepEqual(merged.packages, [ROOT, "git:github.com/arulagrawal/pstack@abc123", "npm:other"]);
+});

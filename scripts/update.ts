@@ -2,6 +2,7 @@
 // Moves every dependency to its latest release, then refreshes the lockfile and the flake.
 // One command keeps package.json, package-lock.json, and flake.lock in lockstep:
 // the flake reads versions and integrity hashes from package-lock.json, so nothing else is edited.
+// Git packages in config/settings.json (pstack) are pinned to the current remote HEAD.
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -50,6 +51,47 @@ export function bumpManifest(
 	return { manifest: next, bumps };
 }
 
+const GIT_SPEC = /^git:(github\.com\/[^/@]+\/[^/@]+?)(?:@[^/]*)?$/;
+
+/** Repository path (`github.com/owner/repo`) of a `git:` package spec, if it is one. */
+export function gitSpecRepository(spec: string): string | undefined {
+	return GIT_SPEC.exec(spec)?.[1];
+}
+
+/** Pins every `git:` package in the settings template to the commit in `heads[repository]`. */
+export function pinGitPackages(
+	packages: readonly unknown[],
+	heads: Readonly<Record<string, string>>,
+): unknown[] {
+	return packages.map((entry) => {
+		if (typeof entry !== "string") return entry;
+		const repository = gitSpecRepository(entry);
+		const head = repository === undefined ? undefined : heads[repository];
+		return head === undefined ? entry : `git:${repository}@${head}`;
+	});
+}
+
+function remoteHead(repository: string): string {
+	const output = execFileSync("git", ["ls-remote", `https://${repository}.git`, "HEAD"], { encoding: "utf8" });
+	const sha = output.split(/\s/)[0] ?? "";
+	if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`Could not resolve HEAD of ${repository}`);
+	return sha;
+}
+
+function pinTemplatePackages(templatePath: string): void {
+	const template = JSON.parse(readFileSync(templatePath, "utf8")) as { packages?: unknown[] };
+	if (!template.packages) return;
+	const repositories = template.packages.flatMap((entry) =>
+		typeof entry === "string" ? (gitSpecRepository(entry) ?? []) : [],
+	);
+	const heads = Object.fromEntries(repositories.map((repository) => [repository, remoteHead(repository)]));
+	const pinned = pinGitPackages(template.packages, heads);
+	template.packages.forEach((entry, index) => {
+		if (entry !== pinned[index]) console.log(`${String(entry)} -> ${String(pinned[index])}`);
+	});
+	writeFileSync(templatePath, `${JSON.stringify({ ...template, packages: pinned }, null, 2)}\n`);
+}
+
 function latestVersion(name: string): string {
 	return execFileSync("npm", ["view", name, "version"], { encoding: "utf8" }).trim();
 }
@@ -75,6 +117,7 @@ function main(): void {
 	for (const { name, from, to } of bumps) console.log(`${name}: ${from} -> ${to}`);
 	if (bumps.length === 0) console.log("Dependencies are already current.");
 	writeFileSync(manifestPath, `${JSON.stringify(next, null, 2)}\n`);
+	pinTemplatePackages(join(root, "config", "settings.json"));
 
 	// `npm install` reruns the postinstall patches, so a Pi release that moves a patch target fails here.
 	run("npm", ["install", "--no-audit", "--no-fund"], root);
