@@ -3,8 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { readSessionDefaults, sessionDefaultsPath, writeSessionDefaults } from "../../lib/session-defaults.ts";
-import { createFakeCtx, createFakePi } from "../../test/support/fake-pi.ts";
+import { createFakeCtx, createFakePi, type FakeModel } from "../../test/support/fake-pi.ts";
 
 import * as extension from "./index.ts";
 
@@ -15,8 +16,8 @@ const AGY = { provider: "antigravity", id: "gemini-4-neon", reasoning: true };
 function setup(
 	t: test.TestContext,
 	options: {
-		model?: any;
-		models?: readonly any[];
+		model?: FakeModel;
+		models?: readonly FakeModel[];
 		thinkingLevel?: string;
 	} = {},
 ) {
@@ -30,7 +31,7 @@ function setup(
 	});
 
 	const fake = createFakePi({ thinkingLevel: options.thinkingLevel ?? "medium" });
-	(extension.default as (pi: unknown) => void)(fake.api);
+	extension.default(fake.api);
 	const holder = createFakeCtx({
 		cwd: "/home/arul/repos/pi",
 		model: options.model ?? CLAUDE,
@@ -42,7 +43,7 @@ function setup(
 
 function fireNewSession(
 	fake: ReturnType<typeof createFakePi>,
-	ctx: any,
+	ctx: ExtensionContext,
 	reason: "new" | "startup" | "resume" = "new",
 ): Promise<unknown[]> {
 	return fake.fireEvent(

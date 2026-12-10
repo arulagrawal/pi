@@ -3,13 +3,16 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
 	createFakeCtx,
 	createFakeFooterData,
 	createFakePi,
 	createFakeTheme,
 	createFakeTui,
+	type FakeModel,
 } from "../../test/support/fake-pi.ts";
+import type { QuotaCacheDoc } from "./quota.ts";
 
 import * as extension from "./index.ts";
 
@@ -31,14 +34,20 @@ const CODEX_HEADERS = {
 interface Harness {
 	readonly fake: ReturnType<typeof createFakePi>;
 	readonly holder: ReturnType<typeof createFakeCtx>;
-	readonly ctx: any;
+	readonly ctx: ExtensionContext;
 	readonly agentDir: string;
-	readonly theme: any;
+	readonly theme: Theme;
 }
 
 function setup(
 	t: test.TestContext,
-	options: { models?: any; hasUI?: boolean; model?: any; branch?: string; cacheBytes?: string } = {},
+	options: {
+		models?: readonly FakeModel[];
+		hasUI?: boolean;
+		model?: FakeModel;
+		branch?: string;
+		cacheBytes?: string;
+	} = {},
 ): Harness {
 	const agentDir = mkdtempSync(join(tmpdir(), "pi-statusline-glue-"));
 	const previous = process.env.PI_CODING_AGENT_DIR;
@@ -72,23 +81,19 @@ function mountFooter(harness: Harness, branch = "main"): {
 } {
 	assert.equal(harness.holder.footerCalls.length, 1, "extension must install exactly one footer");
 	const footerData = createFakeFooterData(branch);
-	const component = harness.holder.footerCalls[0]!(
-		createFakeTui(160),
-		harness.theme,
-		footerData,
-	) as { render(width: number): string[]; dispose(): void };
+	const component = harness.holder.footerCalls[0]!(createFakeTui(160), harness.theme, footerData);
 	return {
 		render: (width = 160) => component.render(width).map((line) => line.trimEnd()).join("\n"),
-		dispose: () => component.dispose(),
+		dispose: () => component.dispose?.(),
 		footerData,
 	};
 }
 
-function readQuotaCache(agentDir: string): Record<string, any> | undefined {
+function readQuotaCache(agentDir: string): QuotaCacheDoc | undefined {
 	try {
 		return JSON.parse(
 			readFileSync(join(agentDir, "cache", "quota-usage.json"), "utf8"),
-		) as Record<string, any>;
+		) as QuotaCacheDoc;
 	} catch {
 		return undefined;
 	}
@@ -134,8 +139,8 @@ test("Claude rate-limit headers are cached and rendered as 5h and weekly usage",
 
 	const cached = readQuotaCache(harness.agentDir);
 	assert.ok(cached, "quota cache must be written");
-	assert.equal(cached!.claude.fiveHour.usedPercent, 32);
-	assert.equal(cached!.claude.weekly.usedPercent, 27);
+	assert.equal(cached!.claude?.fiveHour?.usedPercent, 32);
+	assert.equal(cached!.claude?.weekly?.usedPercent, 27);
 
 	const line = mountFooter(harness).render();
 	assert.match(line, /5h 32%/);
@@ -157,11 +162,7 @@ test("a cached snapshot survives a restart and renders before any new response",
 	});
 	await restarted.fireEvent("session_start", {}, holder.ctx);
 
-	const component = holder.footerCalls[0]!(
-		createFakeTui(160),
-		harness.theme,
-		createFakeFooterData("main"),
-	) as { render(width: number): string[] };
+	const component = holder.footerCalls[0]!(createFakeTui(160), harness.theme, createFakeFooterData("main"));
 	const line = component.render(160).join("\n").trimEnd();
 	assert.match(line, /5h 32%/, "quota must be restored from the cache");
 });
@@ -192,8 +193,8 @@ test("Codex rate-limit headers fill the same cache slots", async (t) => {
 	await harness.fake.fireEvent("after_provider_response", { headers: CODEX_HEADERS }, harness.ctx);
 
 	const cached = readQuotaCache(harness.agentDir);
-	assert.equal(cached!.codex.fiveHour.usedPercent, 41);
-	assert.equal(cached!.codex.weekly.usedPercent, 12);
+	assert.equal(cached!.codex?.fiveHour?.usedPercent, 41);
+	assert.equal(cached!.codex?.weekly?.usedPercent, 12);
 
 	assert.match(mountFooter(harness).render(), /5h 41%/);
 });
@@ -222,7 +223,12 @@ test("model_select requests a footer re-render with the new model", async (t) =>
 	const footer = mountFooter(harness);
 	footer.render();
 
-	harness.ctx.model = { provider: "antigravity", id: "gemini-4-neon", reasoning: true };
+	// A partial model is deliberate: the footer only reads provider, id, and reasoning.
+	(harness.ctx as { model?: FakeModel }).model = {
+		provider: "antigravity",
+		id: "gemini-4-neon",
+		reasoning: true,
+	};
 	await harness.fake.fireEvent("model_select", {}, harness.ctx);
 
 	assert.match(footer.render(), /gemini-4-neon/);
@@ -302,7 +308,7 @@ test("/usage does not hit the network when Codex has no credentials", async (t) 
 	const harness = setup(t, { model: { provider: "openai-codex", id: "gpt-6-2-codex", reasoning: true } });
 	const fetchCalls: string[] = [];
 	const originalFetch = globalThis.fetch;
-	globalThis.fetch = (async (input: any) => {
+	globalThis.fetch = (async (input: unknown) => {
 		fetchCalls.push(String(input));
 		throw new Error("network disabled in tests");
 	}) as typeof fetch;
