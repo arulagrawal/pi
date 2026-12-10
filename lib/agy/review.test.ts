@@ -3,10 +3,10 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const source = fileURLToPath(new URL("../scripts/agy-review.mjs", import.meta.url));
+const shim = fileURLToPath(new URL("../../bin/pi-agy-review", import.meta.url));
 const model = "gemini-4-neon-high";
 
 function fixture(t: TestContext, scenario: string) {
@@ -36,8 +36,7 @@ if (process.env.SCENARIO === 'denied') {
   result({ status: 'SUCCESS', response: 'final answer' });
 }
 `, { mode: 0o755 });
-	const command = process.env.PI_TEST_NIX_AGY_REVIEW;
-	const completed = spawnSync(command ?? process.execPath, [...(command ? [] : [source]), model], {
+	const completed = spawnSync(process.execPath, [shim, model], {
 		cwd,
 		input: "Review without edits; $(not a shell command)\n",
 		encoding: "utf8",
@@ -85,3 +84,33 @@ for (const [scenario, count, error] of [
 		assert.match(completed.stderr, error);
 	});
 }
+
+test("rejects a model outside the fixed review set", () => {
+	const completed = spawnSync(process.execPath, [shim, "gemini-4-carbon-high"], {
+		input: "task\n",
+		encoding: "utf8",
+		env: { ...process.env, AGY_BIN: join(tmpdir(), "absent-agy") },
+	});
+	assert.equal(completed.status, 1);
+	assert.match(completed.stderr, /usage: pi-agy-review/);
+});
+
+test("rejects an invalid conversation ID without spawning agy", () => {
+	const completed = spawnSync(process.execPath, [shim, model, "--conversation", "../escape"], {
+		input: "task\n",
+		encoding: "utf8",
+		env: { ...process.env, AGY_BIN: join(tmpdir(), "absent-agy") },
+	});
+	assert.equal(completed.status, 1);
+	assert.match(completed.stderr, /invalid conversation ID/);
+});
+
+test("reports a missing prompt on an empty stdin", () => {
+	const completed = spawnSync(process.execPath, [shim, model], {
+		input: "  \n",
+		encoding: "utf8",
+		env: { ...process.env, AGY_BIN: join(tmpdir(), "absent-agy") },
+	});
+	assert.equal(completed.status, 1);
+	assert.match(completed.stderr, /expected a task prompt on stdin/);
+});
