@@ -61,7 +61,6 @@ Consumer subscription logins must not go behind CLIProxyAPI. See [docs/ban-safet
 | `message-delivery` | `Enter` queues until the turn ends, `Alt+Enter` delivers at the next tool boundary, `Ctrl+Q` interrupts and sends now. Pending rows say so, and the model is told when a message was delayed |
 | `pasted-images` | The `>` prompt, `[pasted image N]` chips for pasted image paths, and the `/model` hook that opens the picker |
 | `thinking-collapse` | Collapses thinking blocks behind one label |
-| `todo-click` | Click a row of the todo panel to read the item |
 
 The footer looks like this:
 
