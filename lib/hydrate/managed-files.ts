@@ -1,10 +1,16 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { isJsonObject } from "./settings.ts";
 
 /** Config files copied into the agent dir. Each one is overwritten only while the user has not edited it. */
-export const MANAGED_CONFIG_FILES = ["AGENTS.md", "keybindings.json", "antigravity.json"] as const;
+export const MANAGED_CONFIG_FILES = [
+	"AGENTS.md",
+	"keybindings.json",
+	"antigravity.json",
+	// pi-subagents reads this one only from `~/.pi/agent/extensions/subagent/config.json`.
+	"extensions/subagent/config.json",
+] as const;
 
 export const MANAGED_STATE_FILE = ".managed-config.json";
 /** Name used before the config stopped being Nix-only. Read once so existing installs keep their history. */
@@ -65,6 +71,7 @@ export function syncManagedFiles(configDir: string, agentDir: string): Record<st
 		const targetPath = join(agentDir, name);
 
 		const install = (action: ManagedFileAction): void => {
+			mkdirSync(dirname(targetPath), { recursive: true });
 			writeFileSync(targetPath, source, { mode: 0o644 });
 			hashes[name] = sourceHash;
 			stateChanged = true;

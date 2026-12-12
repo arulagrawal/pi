@@ -49,6 +49,17 @@ test("first run creates settings and managed files, second run changes nothing",
 	assert.deepEqual(Object.values(second.files), ["unchanged", "unchanged", "unchanged"]);
 });
 
+test("a managed file in a subdirectory creates its directory", (t) => {
+	const base = tempDir(t);
+	const agentDir = join(base, "agent");
+	const root = writeRoot(join(base, "root"), { files: { "extensions/subagent/config.json": "{\"inlineToolDisplay\":\"summary\"}\n" } });
+
+	const first = hydrateAgentDir({ agentDir, root });
+
+	assert.deepEqual(first.files, { "extensions/subagent/config.json": "created" });
+	assert.match(readFileSync(join(agentDir, "extensions", "subagent", "config.json"), "utf8"), /summary/);
+});
+
 test("untouched managed files follow the template and edited ones are kept", (t) => {
 	const base = tempDir(t);
 	const agentDir = join(base, "agent");

@@ -1,0 +1,7 @@
+{
+  "inlineToolDisplay": "summary",
+  "mainWindowRenderer": {
+    "horizontalSpacing": 0,
+    "compactResultMaxLines": 4
+  }
+}
