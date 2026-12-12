@@ -20,7 +20,7 @@
     "typecheck": "tsc",
     "test": "node --test \"extensions/**/*.test.ts\" \"lib/**/*.test.ts\" \"patches/**/*.test.ts\" \"scripts/**/*.test.ts\" \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm test",
-    "postinstall": "node patches/runtime.ts node_modules/@earendil-works/pi-coding-agent",
+    "postinstall": "node patches/runtime.ts node_modules/@earendil-works/pi-coding-agent && node patches/agent-widget.mjs",
     "install:agent": "node scripts/install.ts",
     "update": "node scripts/update.ts"
   },
