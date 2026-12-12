@@ -95,10 +95,10 @@ const ADD_MESSAGE_TO_CHAT = "addMessageToChat(message,options){switch(message.ro
 const ADD_MESSAGE_TO_CHAT_RESET = 'addMessageToChat(message,options){message.role==="user"&&hiddenThinkingNewBurst();switch(message.role){';
 const TRANSCRIPT_RESET = "this.chatContainer.clear(),";
 
-function replaceOnce(source: string, from: string, to: string, what: string): string {
+function replaceOnce(source: string, from: string, to: string, what: string, patch = "thinking fold"): string {
 	const first = source.indexOf(from);
-	if (first === -1) throw new Error(`[thinking fold] ${what} not found; update patches/runtime.ts for this pi version.`);
-	if (source.indexOf(from, first + 1) !== -1) throw new Error(`[thinking fold] ${what} appears more than once.`);
+	if (first === -1) throw new Error(`[${patch}] ${what} not found; update patches/runtime.ts for this pi version.`);
+	if (source.indexOf(from, first + 1) !== -1) throw new Error(`[${patch}] ${what} appears more than once.`);
 	return source.slice(0, first) + to + source.slice(first + from.length);
 }
 
@@ -129,6 +129,53 @@ export function relabelQueuedMessages(source: string): string | undefined {
 	return next;
 }
 
+const LAST_USAGE_INFO =
+	"function getLastAssistantUsageInfo(messages){for(let i=messages.length-1;i>=0;i--){let usage=getAssistantUsage(messages[i]);if(usage)return{usage,index:i}}}";
+
+/**
+ * Some proxies report a response's usage at two to ten times the real prompt, then
+ * report the true size on the next response. Pi trusts the newest reading, so the
+ * footer jumps from 30% to 90% and back, and a large enough lie starts a compaction.
+ *
+ * Context only grows by what was appended between two readings. Across every
+ * recorded session, an honest reading grew by under 0.5 tokens per estimated token
+ * of new messages beyond 16k slack. A reading that grew by more than 4 per token
+ * over the last accepted reading is dropped, so pi uses that reading plus the
+ * estimate. A model switch changes the tokenizer, so across models the reading may
+ * also double. Lies can come two in a row, so each of the last 8 readings is checked
+ * against the one accepted before it, and the oldest of the 8 is the baseline: a
+ * wrong baseline stops hiding readings after 8 responses.
+ * No honest reading fell below 0.87 of the estimate, so one under a quarter of it
+ * is a lie the other way (the 2-token readings that showed 0%). Those do not count
+ * toward the 8: a run of them once left a 1.09M lie with no baseline to fail.
+ */
+const LAST_USAGE_INFO_CHECKED = [
+	"function getLastAssistantUsageInfo(messages){let estimated=[0];",
+	"for(let message of messages)estimated.push(estimated[estimated.length-1]+estimateTokens(message));",
+	"let readings=[];",
+	"for(let i=messages.length-1;i>=0&&readings.length<8;i--){let usage=getAssistantUsage(messages[i]);",
+	"if(usage&&4*calculateContextTokens(usage)+16384>=estimated[i+1])readings.unshift({usage,index:i})}",
+	"let found;",
+	"for(let reading of readings){",
+	"if(found){let message=messages[reading.index],base=messages[found.index],",
+	"sameModel=message.provider===base.provider&&message.model===base.model,",
+	"added=estimated[reading.index+1]-estimated[found.index+1];",
+	"if(calculateContextTokens(reading.usage)>(sameModel?1:2)*calculateContextTokens(found.usage)+4*added+16384)continue}",
+	"found=reading}",
+	"return found}",
+].join("");
+
+const THRESHOLD_CONTEXT_TOKENS = "else contextTokens=directContextTokens;return shouldCompact(";
+// The threshold check after a response reads the same checked estimate the footer shows.
+const THRESHOLD_CONTEXT_TOKENS_CHECKED =
+	"else contextTokens=estimateContextTokens(this.agent.state.messages).tokens;return shouldCompact(";
+
+export function ignoreImplausibleUsage(source: string): string | undefined {
+	if (!source.includes(LAST_USAGE_INFO)) return undefined;
+	const next = replaceOnce(source, LAST_USAGE_INFO, LAST_USAGE_INFO_CHECKED, "last assistant usage", "implausible usage");
+	return replaceOnce(next, THRESHOLD_CONTEXT_TOKENS, THRESHOLD_CONTEXT_TOKENS_CHECKED, "threshold context tokens", "implausible usage");
+}
+
 const PATCHES: readonly Patch[] = [
 	{
 		name: "extension issues summary",
@@ -147,6 +194,12 @@ const PATCHES: readonly Patch[] = [
 		detect: HIDDEN_THINKING_ROW,
 		already: HIDDEN_THINKING_ROW_FOLDED,
 		apply: foldHiddenThinking,
+	},
+	{
+		name: "implausible usage",
+		detect: LAST_USAGE_INFO,
+		already: LAST_USAGE_INFO_CHECKED,
+		apply: ignoreImplausibleUsage,
 	},
 ];
 
