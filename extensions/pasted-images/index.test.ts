@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { ImageContent } from "@earendil-works/pi-ai";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CustomEditor, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { EditorComponent } from "@earendil-works/pi-tui";
 import {
 	createFakeCtx,
@@ -47,6 +47,32 @@ function mountEditor(holder: ReturnType<typeof createFakeCtx>): EditorComponent 
 	assert.equal(holder.editorCalls.length, 1, "extension must install exactly one editor component");
 	return holder.editorCalls[0]!(createFakeTui(100), createFakeTheme(), createFakeKeybindings());
 }
+
+test("Ctrl+D needs two consecutive presses on an empty prompt within two seconds", async (t) => {
+	const { fake, holder, ctx } = setup(t);
+	await fake.fireEvent("session_start", {}, ctx);
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const keys = createFakeKeybindings({ "app.exit": ["\x04"] });
+	const editor = holder.editorCalls[0]!(createFakeTui(100), createFakeTheme(), keys);
+	assert.ok(editor instanceof CustomEditor);
+	const exit = t.mock.fn();
+	editor.onCtrlD = exit;
+	const hint = () => holder.statuses.get("exit-confirmation");
+
+	editor.handleInput("\x04");
+	assert.equal(hint(), "Press Ctrl+D again to exit");
+	t.mock.timers.tick(2000);
+	assert.equal(hint(), undefined);
+	editor.handleInput("\x04");
+	editor.handleInput("x");
+	assert.equal(hint(), undefined);
+	editor.setText("");
+	editor.handleInput("\x04");
+	assert.equal(exit.mock.callCount(), 0);
+	editor.handleInput("\x04");
+	assert.equal(exit.mock.callCount(), 1);
+	assert.equal(hint(), undefined);
+});
 
 test("no editor is installed without a UI", async (t) => {
 	const { fake, holder, ctx } = setup(t, { hasUI: false });

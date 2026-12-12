@@ -4,9 +4,8 @@ import {
 	type ExtensionAPI,
 	type ExtensionContext,
 	type KeybindingsManager,
-	type Theme,
 } from "@earendil-works/pi-coding-agent";
-import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
+import { isKeyRepeat, matchesKey, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
 import {
 	PastedImageRegistry,
 	probeImageFile,
@@ -27,20 +26,23 @@ class PastedImageChipEditor extends CustomEditor {
 	private readonly pasteState: BracketedPasteBufferState = { inPaste: false, buffer: "" };
 	private readonly registry: PastedImageRegistry;
 	private readonly getCwd: () => string;
-	private readonly uiTheme: Theme;
+	private readonly ui: ExtensionContext["ui"];
+	private readonly bindings: KeybindingsManager;
+	private exitTimer?: ReturnType<typeof setTimeout>;
 	private readonly onModelCommand: (query?: string) => boolean;
 
 	constructor(
 		tui: TUI,
 		theme: EditorTheme,
 		keybindings: KeybindingsManager,
-		uiTheme: Theme,
+		ui: ExtensionContext["ui"],
 		registry: PastedImageRegistry,
 		getCwd: () => string,
 		onModelCommand: (query?: string) => boolean,
 	) {
 		super(tui, theme, keybindings, { paddingX: PADDING_X });
-		this.uiTheme = uiTheme;
+		this.ui = ui;
+		this.bindings = keybindings;
 		this.registry = registry;
 		this.getCwd = getCwd;
 		this.onModelCommand = onModelCommand;
@@ -63,7 +65,7 @@ class PastedImageChipEditor extends CustomEditor {
 		const first = lines[FIRST_PROMPT_LINE];
 		if (first === undefined || !first.startsWith("  ")) return lines;
 		const out = [...lines];
-		out[FIRST_PROMPT_LINE] = `${this.uiTheme.fg("accent", "> ")}${first.slice(PADDING_X)}`;
+		out[FIRST_PROMPT_LINE] = `${this.ui.theme.fg("accent", "> ")}${first.slice(PADDING_X)}`;
 		return out;
 	}
 
@@ -77,7 +79,23 @@ class PastedImageChipEditor extends CustomEditor {
 		return `${leading}${chipText}${trailing}`;
 	}
 
+	cancelExit(): void {
+		if (!this.exitTimer) return;
+		clearTimeout(this.exitTimer);
+		this.exitTimer = undefined;
+		this.ui.setStatus("exit-confirmation", undefined);
+	}
+
 	override handleInput(data: string): void {
+		if (!this.pasteState.inPaste && matchesKey(data, "ctrl+d") && this.bindings.matches(data, "app.exit") && !this.getText()) {
+			if (isKeyRepeat(data)) return;
+			if (!this.exitTimer) {
+				this.exitTimer = setTimeout(() => this.cancelExit(), 2000);
+				this.ui.setStatus("exit-confirmation", "Press Ctrl+D again to exit");
+				return;
+			}
+		}
+		this.cancelExit();
 		const { emit } = processBracketedPasteChunk(data, this.pasteState, (pastedContent) => {
 			const rewritten = this.registry.rewritePastedText(pastedContent, probeImageFile, this.getCwd());
 			return rewritten.entries.length > 0 ? this.formatChipWithSpacing(rewritten.text) : pastedContent;
@@ -97,6 +115,8 @@ class PastedImageChipEditor extends CustomEditor {
 
 export default function pastedImageChipsExtension(pi: ExtensionAPI): void {
 	const registry = new PastedImageRegistry();
+	let editor: PastedImageChipEditor | undefined;
+	pi.on("session_shutdown", () => editor?.cancelExit());
 
 	pi.on("session_start", (_event, ctx) => {
 		registry.clear();
@@ -110,18 +130,11 @@ export default function pastedImageChipsExtension(pi: ExtensionAPI): void {
 			pi.events.emit("arul:open-model-picker", payload);
 			return payload.handled;
 		};
-		ctx.ui.setEditorComponent(
-			(tui, theme, keybindings) =>
-				new PastedImageChipEditor(
-					tui,
-					theme,
-					keybindings,
-					ctx.ui.theme,
-					registry,
-					() => ctx.cwd,
-					dispatchModelCommand,
-				),
-		);
+		ctx.ui.setEditorComponent((tui, theme, keybindings) => {
+			editor?.cancelExit();
+			editor = new PastedImageChipEditor(tui, theme, keybindings, ctx.ui, registry, () => ctx.cwd, dispatchModelCommand);
+			return editor;
+		});
 	});
 
 	pi.on("input", (event, ctx) => {
