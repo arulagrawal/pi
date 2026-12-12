@@ -141,6 +141,10 @@ export default function minimalStatuslineExtension(pi: ExtensionAPI): void {
 				},
 				invalidate() {},
 				render(width: number): string[] {
+					const statuses = footerData.getExtensionStatuses();
+					const confirmation = statuses.get("exit-confirmation");
+					if (confirmation) return [truncateToWidth(styler.warning(confirmation), width)];
+
 					const liveBranch = footerData.getGitBranch() ?? undefined;
 					if (liveBranch !== currentBranch) {
 						currentBranch = liveBranch;
@@ -151,7 +155,7 @@ export default function minimalStatuslineExtension(pi: ExtensionAPI): void {
 						...cachedGit,
 						branch: liveBranch ?? cachedGit.branch,
 					};
-					const mode = resolveDisplayMode(footerData.getExtensionStatuses());
+					const mode = resolveDisplayMode(statuses);
 					const usage = ctx.getContextUsage();
 					const thinking = ctx.model?.reasoning ? pi.getThinkingLevel() : undefined;
 					const quotaKind = normalizeQuotaProviderBucket(ctx.model?.provider);
