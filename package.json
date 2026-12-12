@@ -26,11 +26,11 @@
   },
   "dependencies": {
     "@leo-alvarenga/pi-todo-list": "0.8.1",
-    "@narumitw/pi-plan-mode": "0.65.0",
+    "@narumitw/pi-plan-mode": "0.66.0",
     "codex-plugin-pi": "0.2.1",
     "pi-agy-subagent": "0.3.0",
     "pi-antigravity-thin-client": "0.6.0",
-    "pi-ask-question-lite": "0.2.1",
+    "pi-ask-question-lite": "0.2.3",
     "pi-cached-compaction": "0.2.0",
     "pi-claude-bridge": "0.13.3",
     "pi-subagents": "0.90.0",
@@ -44,8 +44,8 @@
     "typebox": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.9.0",
-    "@types/node": "^26.6.11",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2"
   }
 }
