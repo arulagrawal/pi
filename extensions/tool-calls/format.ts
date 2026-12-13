@@ -1,10 +1,12 @@
 import { relative } from "node:path";
+import { sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
 
 export interface ToolCallSummary {
 	readonly verb: string;
 	readonly detail: string;
 	/** The compacted path a file tool acts on, without the line-range suffix. */
 	readonly path?: string;
+	readonly editCount?: number;
 }
 
 const MAX_DETAIL_LEN = 72;
@@ -17,6 +19,26 @@ function truncateInline(text: string, maxLen = MAX_DETAIL_LEN): string {
 	const oneLine = text.replace(/\s+/g, " ").trim();
 	if (oneLine.length <= maxLen) return oneLine;
 	return `${oneLine.slice(0, maxLen - 3)}...`;
+}
+
+// Only skip simple assignments. Leave shell expressions we can't recognize intact.
+const SETUP = /^(export[ \t]+)?[a-zA-Z_]\w*=(?:"[^"\\]*"|'[^']*'|[^\s;|&()'"`\\]*)(?:[ \t]*(;|&&|\n)|[ \t]+)/;
+
+function commandAction(command: string): string {
+	let rest = command;
+	while (true) {
+		const setup = SETUP.exec(rest);
+		if (!setup || (setup[1] && !setup[2])) break;
+		rest = rest.slice(setup[0].length).trimStart();
+	}
+	return rest || command;
+}
+
+function clipCommand(command: string, width: number): string {
+	const length = visibleWidth(command);
+	if (length <= width) return command;
+	const tail = Math.floor(width / 3);
+	return `${sliceByColumn(command, 0, width - tail - 1, true)}…${sliceByColumn(command, length - tail, tail, true)}`;
 }
 
 function tailSegments(rawPath: string, count: number): string {
@@ -100,10 +122,6 @@ interface SummaryRule {
 
 const SUMMARY_RULES: readonly SummaryRule[] = [
 	{
-		names: ["bash", "powershell"],
-		summarize: (args) => ({ verb: "Ran", detail: truncateInline(readString(args, "command", "cmd") ?? readTitle(args) ?? "...") }),
-	},
-	{
 		names: ["read"],
 		summarize: (args, _name, cwd) => {
 			const path = compactPath(pathArg(args), cwd);
@@ -121,7 +139,11 @@ const SUMMARY_RULES: readonly SummaryRule[] = [
 	},
 	{
 		names: ["edit"],
-		summarize: (args, _name, cwd) => fileSummary("Edited", args, cwd),
+		summarize: (args, _name, cwd) => {
+			const count = Array.isArray(args.edits) ? args.edits.length : 0;
+			if (count < 2) return fileSummary("Edited", args, cwd);
+			return { ...fileSummary(`${count} edits`, args, cwd), editCount: count };
+		},
 	},
 	{
 		names: ["write"],
@@ -152,7 +174,13 @@ const SUMMARY_RULES: readonly SummaryRule[] = [
 		names: ["todo", "todo_complete_all"],
 		summarize: (args, name) => {
 			const action = readString(args, "action", "op") ?? (name === "todo_complete_all" ? "complete all" : "update");
-			const subject = readString(args, "text", "title", "id");
+			const id = typeof args.id === "number" ? args.id : readString(args, "id");
+			const status = readString(args, "status")?.replaceAll("-", " ");
+			const subject = readString(args, "text", "title") ?? summarizeArray(args.texts);
+			if (id !== undefined) {
+				const change = action === "update" && status ? `#${id} ${status}` : `${action} #${id}`;
+				return { verb: "Todo", detail: truncateInline(subject ? `${change}: ${subject}` : change) };
+			}
 			return { verb: "Todo", detail: truncateInline(subject ? `${action}: ${subject}` : action) };
 		},
 	},
@@ -187,33 +215,48 @@ function fallbackSummary(args: Record<string, unknown>, name: string): ToolCallS
 	};
 }
 
-export function formatToolRunSummary(toolName: string, summaries: readonly ToolCallSummary[]): ToolCallSummary {
+export function formatToolRunSummary(toolName: string, summaries: readonly ToolCallSummary[], width = Infinity): ToolCallSummary {
 	const name = canonicalToolName(toolName);
 	const details = [...new Set(summaries.map(({ detail }) => detail).filter(Boolean))];
 	const fileTool = name === "read" || name === "edit" || name === "write";
 	const shortPaths = details.map((detail) => tailSegments(detail, 2));
 	const labels = fileTool && new Set(shortPaths).size === details.length ? shortPaths : details;
-	const preview = labels.slice(0, 3).map((label) => truncateInline(label, 30));
-	if (labels.length > preview.length) preview.push(`+${labels.length - preview.length} more`);
+	const command = name === "bash" || name === "powershell";
 	const targets = new Set(summaries.map((summary) => summary.path ?? summary.detail));
 	const unit = fileTool && targets.size === summaries.length
 		? "files"
-		: name === "bash" || name === "powershell"
+		: command
 			? "commands"
 			: "times";
-	return {
-		verb: `${summaries[0]?.verb ?? "Tool"} ${summaries.length} ${unit}`,
-		detail: preview.join(", "),
-	};
+	let verb = `${summaries[0]?.verb ?? "Tool"} ${summaries.length} ${unit}`;
+	if (name === "todo") verb = `${summaries.length} todo changes`;
+	if (name === "edit") {
+		const edits = summaries.reduce((sum, item) => sum + (item.editCount ?? 1), 0);
+		if (edits !== targets.size) verb = `${edits} edits in ${targets.size} ${targets.size === 1 ? "file" : "files"}`;
+	}
+	const preview = labels.slice(0, 3);
+	const more = labels.length > preview.length ? `, +${labels.length - preview.length} more` : "";
+	if (command && preview.length) {
+		const available = width - visibleWidth(`● ${verb} ()${more}`) - 2 * (preview.length - 1);
+		const limit = Math.max(6, Math.min(30, Math.floor(available / preview.length)));
+		return { verb, detail: preview.map((label) => clipCommand(label, limit)).join(", ") + more };
+	}
+	return { verb, detail: preview.map((label) => truncateInline(label, 30)).join(", ") + more };
 }
 
 export function formatToolCallSummary(
 	toolName: string,
 	rawArgs: unknown,
 	cwd: string,
+	expanded = false,
 ): ToolCallSummary {
 	const args = isRecord(rawArgs) ? rawArgs : {};
 	const name = canonicalToolName(toolName);
+	if (name === "bash" || name === "powershell") {
+		const command = readString(args, "command", "cmd") ?? readTitle(args) ?? "...";
+		const action = name === "bash" ? commandAction(command) : command;
+		return { verb: "Ran", detail: expanded ? command : clipCommand(action.replace(/\s+/g, " "), MAX_DETAIL_LEN) };
+	}
 	const rule = SUMMARY_RULES.find((candidate) => candidate.names.includes(name) || candidate.matches?.(name) === true);
 	return rule ? rule.summarize(args, name, cwd) : fallbackSummary(args, name);
 }

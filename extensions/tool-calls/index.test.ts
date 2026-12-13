@@ -108,6 +108,13 @@ test("renderCall shows the expand hint once a duration is known", () => {
 	assert.match(line, /ctrl\+o to expand/);
 });
 
+test("individual changes show the todo id, status and number of edit blocks", () => {
+	const { build, theme } = setup();
+	const draw = (name: string, args: unknown) => textOf(build(name).renderCall(args, theme, renderContext({ expanded: true })));
+	assert.equal(draw("todo", { action: "update", id: 3, status: "completed" }), "● Todo (#3 completed)");
+	assert.equal(draw("edit", { path: "a.ts", edits: [{}, {}] }), "● 2 edits (a.ts)");
+});
+
 test("renderCall tolerates unknown tools and empty args", () => {
 	const { build, theme } = setup();
 	const renderers = build("mystery_tool");
@@ -166,7 +173,7 @@ test("expanded results indent text when no fallback renderer exists", () => {
 		theme,
 		renderContext(),
 	);
-	assert.deepEqual(linesOf(component), ["  line one", "  line two"]);
+	assert.deepEqual(linesOf(component), ["  │ line one", "  │ line two"]);
 });
 
 test("expanded results delegate to the previous renderer when one exists", () => {
@@ -182,7 +189,17 @@ test("expanded results delegate to the previous renderer when one exists", () =>
 	const component = renderers.renderResult(result, { expanded: true }, theme, renderContext());
 
 	assert.equal(fallbackCalls.length, 1);
-	assert.deepEqual(linesOf(component), ["fallback output"]);
+	assert.deepEqual(linesOf(component), ["  │ fallback output"]);
+});
+
+test("expanded bash output stays grouped under each command, including wrapped rows", () => {
+	const { build, theme } = setup({
+		renderResult: () => ({ render: (width) => ["a".repeat(width), "next"], invalidate() {} }),
+	});
+	const bash = build("bash");
+	const ctx = renderContext({ expanded: true, args: { command: "npm test" } });
+	const output = bash.renderResult({ content: [] }, { expanded: true }, theme, ctx);
+	assert.deepEqual(linesOf(output, 10), ["  │ aaaaaa", "  │ next"]);
 });
 
 test("expanded results with no text render nothing", () => {
@@ -247,6 +264,27 @@ async function resumedSession(id: string, entries: readonly unknown[]) {
 	);
 	return context;
 }
+
+const androidSetup = 'export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools; export PATH="$ANDROID_HOME/platform-tools:$PATH"; ';
+
+test("a folded run shows the commands after shared setup on one row", async () => {
+	const commands = ["adb devices", "adb get-state", "adb shell id"];
+	const { build, theme } = await resumedSession("commands", [
+		callMessage(...commands.map((cmd, i) => toolCall(`t${i}`, "bash", { command: androidSetup + cmd }))),
+		...commands.map((_, i) => toolResultEntry(`t${i}`)),
+	]);
+	const head = build("bash").renderCall({ command: androidSetup + commands[0] }, theme, renderContext({ toolCallId: "t0" }));
+	assert.deepEqual(linesOf(head, 80), ["● Ran 3 commands (adb devices, adb get-state, adb shell id) (ctrl+o to expand)"]);
+	assert.deepEqual(linesOf(head, 55), ["● Ran 3 commands (adb de…ces, adb ge…ate, adb sh… id)"]);
+});
+
+test("a single command previews the action and expands to the full invocation", () => {
+	const { build, theme } = setup();
+	const command = androidSetup + "adb devices";
+	const bash = build("bash");
+	assert.equal(textOf(bash.renderCall({ command }, theme, renderContext())), "● Ran (adb devices) (ctrl+o to expand)");
+	assert.deepEqual(linesOf(bash.renderCall({ command }, theme, renderContext({ expanded: true })), 200), [`● Ran (${command})`]);
+});
 
 test("a run of read calls folds into one row and hides every result", async () => {
 	const reads = [
@@ -412,6 +450,8 @@ test("a call that fails steps out of its run and shows its own row", async () =>
 });
 
 for (const [tool, first, second, expected] of [
+	["todo", { action: "update", id: 2, status: "completed" }, { action: "update", id: 3, status: "in-progress" }, "● 2 todo changes (#2 completed, #3 in progress)"],
+	["edit", { path: "/repo/a.ts", edits: [{}, {}] }, { path: "/repo/a.ts", edits: [{}] }, "● 3 edits in 1 file (a.ts)"],
 	["edit", { path: "/repo/a.ts" }, { path: "/repo/b.ts" }, "● Edited 2 files (a.ts, b.ts)"],
 	["write", { path: "/repo/a.ts" }, { path: "/repo/b.ts" }, "● Wrote 2 files (a.ts, b.ts)"],
 	["grep", { pattern: "foo" }, { pattern: "bar" }, "● Explored 2 times (foo, bar)"],

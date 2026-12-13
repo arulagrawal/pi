@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ToolRenderers } from "@earendil-works/pi-coding-agent";
-import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
-import { formatToolCallSummary, formatToolRunSummary, isPassThroughTool } from "./format.ts";
+import { Text, truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui";
+import { canonicalToolName, formatToolCallSummary, formatToolRunSummary, isPassThroughTool } from "./format.ts";
 import { FoldTracker } from "./folds.ts";
 
 const EMPTY_COMPONENT: Component = {
@@ -19,13 +19,32 @@ function extractPlainText(content: readonly { type: string; text?: string }[]): 
 }
 
 /** Keep a folded run on one row instead of letting it wrap. */
-function fitLine(text: string): Component {
+function fitLine(line: (width: number) => string): Component {
 	return {
 		invalidate() {},
 		render(width: number): string[] {
-			return [truncateToWidth(text, width)];
+			return [truncateToWidth(line(width), width)];
 		},
 	};
+}
+
+class CommandOutput implements Component {
+	readonly body: Component;
+	readonly guide: string;
+
+	constructor(body: Component, guide: string) {
+		this.body = body;
+		this.guide = guide;
+	}
+
+	invalidate() {
+		this.body.invalidate();
+	}
+
+	render(width: number): readonly string[] {
+		if (width <= 4) return this.body.render(width);
+		return this.body.render(width - 4).map((line) => this.guide + line);
+	}
 }
 
 export default function minimalToolCallsExtension(pi: ExtensionAPI): void {
@@ -55,14 +74,17 @@ export default function minimalToolCallsExtension(pi: ExtensionAPI): void {
 				if (fold && !context.expanded) {
 					if (!fold.head) return EMPTY_COMPONENT;
 					const summaries = fold.run.members.map((member) => formatToolCallSummary(fold.run.toolName, member.args, context.cwd));
-					const group = formatToolRunSummary(fold.run.toolName, summaries);
 					const dot = theme.fg(fold.running ? "warning" : "success", "●");
-					const label = theme.bold(theme.fg("text", group.verb));
-					const detail = group.detail ? ` ${theme.fg("muted", `(${group.detail})`)}` : "";
-					return fitLine(`${dot} ${label}${detail}${fold.running ? "" : ` ${hint}`}`);
+					return fitLine((width) => {
+						const group = formatToolRunSummary(fold.run.toolName, summaries, width);
+						const label = theme.bold(theme.fg("text", group.verb));
+						const detail = group.detail ? ` ${theme.fg("muted", `(${group.detail})`)}` : "";
+						const row = `${dot} ${label}${detail}`;
+						return fold.running || visibleWidth(`${row} ${hint}`) > width ? row : `${row} ${hint}`;
+					});
 				}
 
-				const summary = formatToolCallSummary(toolName, args, context.cwd);
+				const summary = formatToolCallSummary(toolName, args, context.cwd, context.expanded);
 				const running = !context.argsComplete || context.isPartial || (!context.executionStarted && context.durationMs === undefined);
 
 				const dot = context.isError
@@ -91,17 +113,21 @@ export default function minimalToolCallsExtension(pi: ExtensionAPI): void {
 					return EMPTY_COMPONENT;
 				}
 
+				const name = canonicalToolName(toolName);
+				const command = name === "bash" || name === "powershell";
+				let body: Component;
 				if (fallback?.renderResult) {
-					return fallback.renderResult(result, options, theme, context);
+					const previous = context.lastComponent;
+					body = fallback.renderResult(result, options, theme, previous instanceof CommandOutput
+						? { ...context, lastComponent: previous.body }
+						: context);
+				} else {
+					const text = extractPlainText(result.content);
+					if (!text) return EMPTY_COMPONENT;
+					const indent = command ? "" : "  ";
+					body = new Text(text.split("\n").map((line) => indent + theme.fg("toolOutput", line)).join("\n"), 0, 0);
 				}
-
-				const text = extractPlainText(result.content);
-				if (!text) return EMPTY_COMPONENT;
-				const indented = text
-					.split("\n")
-					.map((line) => `  ${theme.fg("toolOutput", line)}`)
-					.join("\n");
-				return new Text(indented, 0, 0);
+				return command ? new CommandOutput(body, theme.fg("dim", "  │ ")) : body;
 			},
 		};
 	});
