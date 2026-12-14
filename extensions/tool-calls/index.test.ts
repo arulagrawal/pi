@@ -120,6 +120,16 @@ test("individual changes show the todo id, status and number of edit blocks", ()
 	assert.equal(draw("edit", { path: "a.ts", edits: [{}, {}] }), "● 2 edits (a.ts)");
 });
 
+test("an expanded schedule wakeup shows the full prompt", () => {
+	const { build, theme } = setup();
+	const renderers = build("schedule_wakeup");
+	const prompt = "30-minute progress update on the live tcg_nl test. Pull the audit DB, check the latest rows, and report new failures.";
+	const collapsed = textOf(renderers.renderCall({ delaySeconds: 1800, prompt }, theme, renderContext()));
+	assert.match(collapsed, /\.\.\.\)/);
+	const expanded = linesOf(renderers.renderCall({ delaySeconds: 1800, prompt }, theme, renderContext({ expanded: true })), 200);
+	assert.deepEqual(expanded, [`● Schedule wakeup (${prompt})`]);
+});
+
 test("renderCall tolerates unknown tools and empty args", () => {
 	const { build, theme } = setup();
 	const renderers = build("mystery_tool");

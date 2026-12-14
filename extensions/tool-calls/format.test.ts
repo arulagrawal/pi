@@ -78,3 +78,13 @@ test("unknown tools get a capitalized verb and a detail from common args", () =>
 	assert.equal(formatToolCallSummary("agent", { prompt: "p" }, "/repo").verb, "Delegated");
 	assert.equal(formatToolCallSummary("ask_user_question", {}, "/repo").verb, "Asked");
 });
+
+test("schedule_wakeup expands to its full prompt and keeps its lines", () => {
+	const prompt = "30-minute progress update on the live tcg_nl test.\nPull the audit DB and report new failures.";
+	const args = { delaySeconds: 1800, prompt };
+	const collapsed = formatToolCallSummary("schedule_wakeup", args, "/repo");
+	assert.equal(collapsed.verb, "Schedule wakeup");
+	assert.ok(!collapsed.detail.includes("\n"));
+	assert.ok(collapsed.detail.endsWith("..."));
+	assert.deepEqual(formatToolCallSummary("schedule_wakeup", args, "/repo", true), { verb: "Schedule wakeup", detail: prompt });
+});

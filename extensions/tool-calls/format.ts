@@ -257,6 +257,13 @@ export function formatToolCallSummary(
 		const action = name === "bash" ? commandAction(command) : command;
 		return { verb: "Ran", detail: expanded ? command : clipCommand(action.replace(/\s+/g, " "), MAX_DETAIL_LEN) };
 	}
+	if (name === "schedule_wakeup") return scheduleWakeupSummary(args, expanded);
 	const rule = SUMMARY_RULES.find((candidate) => candidate.names.includes(name) || candidate.matches?.(name) === true);
 	return rule ? rule.summarize(args, name, cwd) : fallbackSummary(args, name);
+}
+
+/** The prompt is the wakeup's payload and its result never repeats it, so expanding shows all of it. */
+function scheduleWakeupSummary(args: Record<string, unknown>, expanded: boolean): ToolCallSummary {
+	const text = readString(args, "prompt", "reason") ?? "";
+	return { verb: "Schedule wakeup", detail: expanded ? text : truncateInline(text) };
 }
