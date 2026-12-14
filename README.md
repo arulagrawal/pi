@@ -58,7 +58,7 @@ Consumer subscription logins must not go behind CLIProxyAPI. See [docs/ban-safet
 | `statusline` | One-line footer with directory, branch, model, effort, mode, 5h and weekly quota timers, and context use. `/usage` shows details |
 | `tool-calls` | Unboxed tool calls (`● Ran (...)`), consecutive calls folded into one line, `Ctrl+O` to expand into a command list where clicking one row shows its output |
 | `bash-cwd` | Tells the model bash already runs in the session cwd, so it stops prefixing commands with `cd <cwd>` |
-| `message-delivery` | `Enter` queues until the turn ends, `Alt+Enter` delivers at the next tool boundary, `Ctrl+Q` interrupts and sends now. Pending rows say so, and the model is told when a message was delayed |
+| `message-delivery` | `Enter` queues until the turn ends, `Ctrl+Enter` delivers at the next tool boundary, `Ctrl+Q` interrupts and sends now. Pending rows say so, and the model is told when a message was delayed |
 | `pasted-images` | The `>` prompt, `[pasted image N]` chips for pasted image paths, and the `/model` hook that opens the picker |
 | `thinking-collapse` | Collapses thinking blocks behind one label |
 
@@ -88,7 +88,7 @@ Every entry in `dependencies` of [package.json](package.json) is a Pi package th
 
 ## Defaults
 
-[config/settings.json](config/settings.json) sets `claude-bridge/claude-sonnet-5-5` at `medium` effort, collapsed thinking, idle cache warming, cache-miss notices, compaction (`16384` reserve, `20000` recent), and retries (`maxRetries: 3`, provider retries `0`). Your own settings win over these defaults. [config/keybindings.json](config/keybindings.json) frees `Shift+Tab` and `Ctrl+L` for the extensions above and binds `Ctrl+O` to tool expansion.
+[config/settings.json](config/settings.json) sets `claude-bridge/claude-sonnet-5-5` at `medium` effort, collapsed thinking, idle cache warming, cache-miss notices, compaction (`16384` reserve, `20000` recent), and retries (`maxRetries: 3`, provider retries `0`). Your own settings win over these defaults. [config/keybindings.json](config/keybindings.json) frees `Shift+Tab` and `Ctrl+L` for the extensions above and binds `Ctrl+O` to tool expansion and `Ctrl+Enter` to next-step delivery.
 
 Files in `config/` are copied into the agent directory only while you have not edited them. Edit the copy in `~/.pi/agent` to keep your version.
 

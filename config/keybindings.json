@@ -3,5 +3,6 @@
   "app.thinking.cycle": [],
   "app.model.select": [],
   "app.tools.expand": "ctrl+o",
+  "app.message.followUp": "ctrl+enter",
   "app.tree.filter.labeledOnly": "alt+l"
 }

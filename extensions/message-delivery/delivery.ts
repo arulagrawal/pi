@@ -15,7 +15,7 @@ export const IMMEDIATE_PREFIX = "[sent immediately]";
 /** Custom message type carrying the delivery note to the model. */
 export const DELIVERY_CONTEXT_TYPE = "message-delivery-context";
 
-export const BOUNDARY_KEY = "alt+enter";
+export const BOUNDARY_KEY = "ctrl+enter";
 export const SEND_NOW_KEY = "ctrl+q";
 
 export interface StreamingInput {
@@ -26,8 +26,8 @@ export interface StreamingInput {
 /**
  * Map a keybinding to its delivery route.
  *
- * Interactive Enter arrives as `steer` and Alt+Enter as `followUp`, so the two
- * swap: Enter defers to the end of the turn, Alt+Enter inserts mid-turn. Input
+ * Interactive Enter arrives as `steer` and Ctrl+Enter as `followUp`, so the two
+ * swap: Enter defers to the end of the turn, Ctrl+Enter inserts mid-turn. Input
  * from other sources (extensions, RPC) keeps whatever behaviour it asked for.
  */
 export function routeStreamingInput(input: StreamingInput): SubmitRoute {

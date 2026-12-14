@@ -29,7 +29,7 @@ test("Enter while the model runs waits for the end of the turn", () => {
 	assert.equal(deliveryForRoute("queue"), "followUp");
 });
 
-test("Alt+Enter while the model runs goes to the next step", () => {
+test("Ctrl+Enter while the model runs goes to the next step", () => {
 	assert.equal(routeStreamingInput({ source: "interactive", streamingBehavior: "followUp" }), "boundary");
 	assert.equal(deliveryForRoute("boundary"), "steer");
 });
@@ -105,7 +105,7 @@ test("Enter is intercepted and re-queued as a follow-up", async () => {
 	assert.match(holder.notifications.at(-1)?.message ?? "", /not sent yet/);
 });
 
-test("Alt+Enter is intercepted and re-queued for the next step", async () => {
+test("Ctrl+Enter is intercepted and re-queued for the next step", async () => {
 	const { fake, ctx } = setup();
 
 	await fake.fireEvent(
