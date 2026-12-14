@@ -18,17 +18,25 @@ export function loadKnownModels(): KnownModels {
 	return known;
 }
 
-/**
- * Builds chat model configs for discovered ids. CPA's /v1/models carries no capability data,
- * so limits and reasoning flags come from Pi's built-in catalog when the id matches.
- */
-export function toModelConfigs(ids: readonly string[], known: KnownModels): ProviderModelConfig[] {
+function capabilities(id: string, known: KnownModels) {
+	const key = id.toLowerCase();
+	const exact = known.get(key);
+	if (exact) return exact;
+	const bare = key.replace(/^(?:kedaya|kd-\d+)\//, "");
+	const revision = /^(deepseek-v\d+(?:\.\d+)?-(?:flash|pro))-(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.exec(bare);
+	return known.get(bare) ?? (revision?.[1] ? known.get(revision[1]) : undefined);
+}
+
+export function toModelConfigs(ids: readonly string[], known: KnownModels): Extract<ProviderModelConfig, { type?: "chat" }>[] {
+	const available = new Set(ids);
 	return ids.map((id) => {
-		const match = known.get(id.toLowerCase());
+		const match = capabilities(id, known);
+		const alias = id.replace(/^kd-\d+\//, "kedaya/");
 		const compat = match?.api === "openai-completions" ? match.compat : undefined;
 		return {
 			id,
 			name: id,
+			...(alias !== id && available.has(alias) ? { rank: 1, label: "Kedaya group" } : {}),
 			reasoning: match?.reasoning ?? false,
 			input: match ? [...match.input] : ["text"],
 			cost: FREE,

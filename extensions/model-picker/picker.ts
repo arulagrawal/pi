@@ -145,11 +145,20 @@ export function buildProviderGroups<T extends PickerModelRef>(
 	const groups: ProviderGroup<T>[] = [];
 	for (const [providerId, models] of grouped.entries()) {
 		const meta = getProviderMeta(providerId, options?.getProviderDisplayName);
+		const sorted = sortProviderModels(providerId, models);
+		const ids = new Set(models.map((model) => model.id));
+		const isGroupDuplicate = (model: T) => {
+			const alias = model.id.replace(/^kd-\d+\//, "kedaya/");
+			return alias !== model.id && ids.has(alias);
+		};
+		const preferred = sorted.filter((model) => !isGroupDuplicate(model));
+		const direct = sorted.filter((model) => isGroupDuplicate(model) &&
+			(options?.showAll || (providerId === options?.activeModel?.provider && model.id === options.activeModel.id)));
 		groups.push({
 			providerId,
 			displayName: meta.displayName,
 			aliases: meta.aliases,
-			models: sortProviderModels(providerId, models),
+			models: [...preferred, ...direct],
 			hasActiveModel: activeProvider === providerId.toLowerCase(),
 		});
 	}
