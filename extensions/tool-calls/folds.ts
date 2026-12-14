@@ -5,6 +5,10 @@ export interface Fold {
 	readonly head: boolean;
 	/** True while any call in the run has no result yet. */
 	readonly running: boolean;
+	/** True when the run is expanded into a list of its commands. */
+	readonly open: boolean;
+	/** Member whose output is visible while the run is open. */
+	readonly selectedId: string;
 }
 
 /** The part of the session manager the tracker reads. */
@@ -15,7 +19,7 @@ export interface BranchSource {
 }
 
 interface Row {
-	readonly invalidate: () => void;
+	readonly invalidate?: () => void;
 	readonly drawn: string;
 }
 
@@ -24,9 +28,9 @@ type Part = Record<string, unknown>;
 /** What a row looks like for a given fold. Two folds with the same signature draw the same. */
 function signature(fold: Fold | undefined): string {
 	if (!fold) return "solo";
-	if (!fold.head) return "hidden";
+	if (!fold.open && !fold.head) return "hidden";
 	const members = fold.run.members.map((member) => (member.pending ? `${member.toolCallId}*` : member.toolCallId));
-	return `head:${members.join(",")}`;
+	return `${fold.head ? "head" : "member"}:${fold.open ? "open" : "closed"}:${fold.selectedId}:${members.join(",")}`;
 }
 
 function partsOf(message: unknown): Part[] {
@@ -48,6 +52,8 @@ export class FoldTracker {
 	private streamingKey = "";
 	private readonly live = new Map<string, CallStatus>();
 	private readonly rows = new Map<string, Row>();
+	private readonly openHeads = new Set<string>();
+	private readonly selected = new Map<string, string>();
 	private version = 0;
 	private cache: { readonly key: string; readonly index: Map<string, Fold> } | undefined;
 
@@ -58,6 +64,8 @@ export class FoldTracker {
 		this.streamingKey = "";
 		this.live.clear();
 		this.rows.clear();
+		this.openHeads.clear();
+		this.selected.clear();
 		this.version++;
 		this.cache = undefined;
 	}
@@ -94,6 +102,36 @@ export class FoldTracker {
 		return this.index().get(toolCallId);
 	}
 
+	/**
+	 * The host expands one row per click, so a folded run opens or closes as a whole
+	 * from its head row. Other members are invalidated so they redraw at once.
+	 */
+	syncExpanded(toolCallId: string, expanded: boolean): void {
+		const fold = this.index().get(toolCallId);
+		if (!fold?.head) return;
+		const headId = fold.run.members[0]?.toolCallId;
+		if (headId === undefined || this.openHeads.has(headId) === expanded) return;
+		if (expanded) this.openHeads.add(headId);
+		else this.openHeads.delete(headId);
+		this.version++;
+		this.cache = undefined;
+		for (const member of fold.run.members) {
+			if (member.toolCallId !== toolCallId) this.rows.get(member.toolCallId)?.invalidate?.();
+		}
+	}
+
+	/** Opens one member's output inside its run and redraws every row of that run. */
+	select(toolCallId: string): void {
+		const fold = this.index().get(toolCallId);
+		if (!fold) return;
+		const headId = fold.run.members[0]?.toolCallId;
+		if (headId === undefined || this.selected.get(headId) === toolCallId) return;
+		this.selected.set(headId, toolCallId);
+		this.version++;
+		this.cache = undefined;
+		for (const member of fold.run.members) this.rows.get(member.toolCallId)?.invalidate?.();
+	}
+
 	/** A row was drawn with this fold. It is redrawn when the fold later changes. */
 	drew(toolCallId: string, invalidate: () => void, fold: Fold | undefined): void {
 		this.rows.set(toolCallId, { invalidate, drawn: signature(fold) });
@@ -103,7 +141,7 @@ export class FoldTracker {
 		this.version++;
 		const index = this.index();
 		for (const [toolCallId, row] of this.rows) {
-			if (signature(index.get(toolCallId)) !== row.drawn) row.invalidate();
+			if (signature(index.get(toolCallId)) !== row.drawn) row.invalidate?.();
 		}
 	}
 
@@ -118,7 +156,14 @@ export class FoldTracker {
 			const index = new Map<string, Fold>();
 			for (const run of groupToolRuns(entries, this.live)) {
 				const running = run.members.some((member) => member.pending);
-				run.members.forEach((member, position) => index.set(member.toolCallId, { run, head: position === 0, running }));
+				const head = run.members[0]?.toolCallId ?? "";
+				const open = this.openHeads.has(head);
+				const chosen = this.selected.get(head);
+				const selectedId = chosen !== undefined && run.members.some((member) => member.toolCallId === chosen) ? chosen : head;
+				run.members.forEach((member, position) => {
+					const isHead = head === "" ? position === 0 : member.toolCallId === head;
+					index.set(member.toolCallId, { run, head: isHead, running, open, selectedId });
+				});
 			}
 			this.cache = { key, index };
 			return index;

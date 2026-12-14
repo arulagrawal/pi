@@ -41,6 +41,11 @@ interface RenderedRenderer {
 
 interface Renderable {
 	render(width: number): readonly string[];
+	handleMouse?(event: unknown): unknown;
+}
+
+function click(component: Renderable): void {
+	component.handleMouse?.({ type: "click", button: "left" });
 }
 
 function setup(nextFallback?: Partial<ToolRenderers>) {
@@ -306,7 +311,7 @@ test("a run of read calls folds into one row and hides every result", async () =
 	}
 });
 
-test("ctrl+o opens a folded run back into its own rows", async () => {
+test("ctrl+o opens a folded run into a command list with one output", async () => {
 	const reads = [
 		callMessage(toolCall("t1", "read", { path: "/repo/src/a.ts" }), toolCall("t2", "read", { path: "/repo/src/b.ts" })),
 		toolResultEntry("t1"),
@@ -314,16 +319,67 @@ test("ctrl+o opens a folded run back into its own rows", async () => {
 	];
 	const { build, theme } = await resumedSession("expanded", reads);
 	const read = build("read");
+	const output = { content: [{ type: "text", text: "file body" }] };
 
 	const head = read.renderCall({ path: "/repo/src/a.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t1", expanded: true }));
-	assert.equal(textOf(head), "● Read (src/a.ts)");
+	assert.deepEqual(linesOf(head), [
+		"● Read 2 files · click a command for its output · ctrl+o to collapse",
+		"▾ 1/2 ● Read (src/a.ts)",
+	]);
+	assert.deepEqual(linesOf(read.renderResult(output, { expanded: false }, theme, renderContext({ cwd: "/repo", toolCallId: "t1" }))), [
+		"  file body",
+	]);
 
-	const member = read.renderCall({ path: "/repo/src/b.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t2", expanded: true }));
-	assert.equal(textOf(member), "● Read (src/b.ts)");
+	const member = read.renderCall({ path: "/repo/src/b.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t2" }));
+	assert.deepEqual(linesOf(member), ["▸ 2/2 ● Read (src/b.ts)"]);
+	assert.deepEqual(linesOf(read.renderResult(output, { expanded: false }, theme, renderContext({ cwd: "/repo", toolCallId: "t2" }))), []);
 
-	const output = { content: [{ type: "text", text: "file body" }] };
-	const body = read.renderResult(output, { expanded: true }, theme, renderContext({ cwd: "/repo", toolCallId: "t2" }));
-	assert.deepEqual(linesOf(body), ["  file body"]);
+	click(member);
+	assert.deepEqual(linesOf(read.renderCall({ path: "/repo/src/b.ts" }, theme, renderContext({ cwd: "/repo", toolCallId: "t2" }))), [
+		"▾ 2/2 ● Read (src/b.ts)",
+	]);
+	assert.deepEqual(linesOf(read.renderResult(output, { expanded: false }, theme, renderContext({ cwd: "/repo", toolCallId: "t2" }))), [
+		"  file body",
+	]);
+	assert.deepEqual(linesOf(read.renderResult(output, { expanded: false }, theme, renderContext({ cwd: "/repo", toolCallId: "t1" }))), []);
+});
+
+test("expanding a folded run from its head reveals member rows and opens one output at a time", async () => {
+	const commands = ["echo a", "echo b", "echo c"];
+	const { build, theme } = await resumedSession("click-expand", [
+		callMessage(...commands.map((command, i) => toolCall(`t${i}`, "bash", { command }))),
+		...commands.map((_, i) => toolResultEntry(`t${i}`)),
+	]);
+	const bash = build("bash");
+	const invalidated: string[] = [];
+	const ctx = (id: string, expanded = false) =>
+		renderContext({ cwd: "/repo", toolCallId: id, expanded, invalidate: () => invalidated.push(id) });
+
+	const head = bash.renderCall({ command: "echo a" }, theme, ctx("t0"));
+	assert.match(textOf(head), /Ran 3 commands/);
+	for (const id of ["t0", "t1", "t2"]) {
+		bash.renderCall({ command: "echo a" }, theme, ctx(id));
+		if (id !== "t0") assert.deepEqual(linesOf(bash.renderCall({ command: "echo a" }, theme, ctx(id))), []);
+	}
+
+	const expandedHead = bash.renderCall({ command: "echo a" }, theme, ctx("t0", true));
+	assert.match(textOf(expandedHead), /click a command for its output/);
+	assert.deepEqual([...new Set(invalidated)].sort(), ["t1", "t2"]);
+	const member = bash.renderCall({ command: "echo b" }, theme, ctx("t1"));
+	assert.deepEqual(linesOf(member), ["▸ 2/3 ● Ran (echo b)"]);
+	const memberOutput = { content: [{ type: "text", text: "ok" }] };
+	assert.deepEqual(linesOf(bash.renderResult(memberOutput, { expanded: false }, theme, ctx("t1"))), []);
+
+	click(member);
+	assert.deepEqual(linesOf(bash.renderCall({ command: "echo b" }, theme, ctx("t1"))), ["▾ 2/3 ● Ran (echo b)"]);
+	assert.deepEqual(linesOf(bash.renderResult(memberOutput, { expanded: false }, theme, ctx("t1"))), ["  │ ok"]);
+	assert.deepEqual(
+		linesOf(bash.renderResult({ content: [{ type: "text", text: "a" }] }, { expanded: false }, theme, ctx("t0"))),
+		[],
+	);
+
+	bash.renderCall({ command: "echo a" }, theme, ctx("t0", false));
+	assert.deepEqual(linesOf(bash.renderCall({ command: "echo b" }, theme, ctx("t1"))), []);
 });
 
 test("a call that is still running folds into its run with no expand hint", async () => {

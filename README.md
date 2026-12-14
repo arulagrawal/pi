@@ -56,7 +56,7 @@ Consumer subscription logins must not go behind CLIProxyAPI. See [docs/ban-safet
 | `effort` | `/effort [level]` with a picker limited to the levels the model supports |
 | `session-defaults` | `/new` keeps the model, effort, and mode you had |
 | `statusline` | One-line footer with directory, branch, model, effort, mode, 5h and weekly quota timers, and context use. `/usage` shows details |
-| `tool-calls` | Unboxed tool calls (`● Ran (...)`), consecutive calls folded into one line, `Ctrl+O` to expand |
+| `tool-calls` | Unboxed tool calls (`● Ran (...)`), consecutive calls folded into one line, `Ctrl+O` to expand into a command list where clicking one row shows its output |
 | `bash-cwd` | Tells the model bash already runs in the session cwd, so it stops prefixing commands with `cd <cwd>` |
 | `message-delivery` | `Enter` queues until the turn ends, `Alt+Enter` delivers at the next tool boundary, `Ctrl+Q` interrupts and sends now. Pending rows say so, and the model is told when a message was delayed |
 | `pasted-images` | The `>` prompt, `[pasted image N]` chips for pasted image paths, and the `/model` hook that opens the picker |
