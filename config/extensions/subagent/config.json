@@ -3,5 +3,6 @@
   "mainWindowRenderer": {
     "horizontalSpacing": 0,
     "compactResultMaxLines": 4
-  }
+  },
+  "toolActivation": "eager"
 }

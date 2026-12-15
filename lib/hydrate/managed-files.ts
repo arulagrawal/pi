@@ -10,6 +10,8 @@ export const MANAGED_CONFIG_FILES = [
 	"antigravity.json",
 	// pi-subagents reads this one only from `~/.pi/agent/extensions/subagent/config.json`.
 	"extensions/subagent/config.json",
+	// pi-web-access reads its activation mode from `~/.pi/agent/web-search.json`.
+	"web-search.json",
 ] as const;
 
 export const MANAGED_STATE_FILE = ".managed-config.json";

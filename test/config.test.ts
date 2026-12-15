@@ -38,6 +38,12 @@ test("every external agent runner profile names an executable in bin/", () => {
 	}
 });
 
+test("bundled tool packages keep their tools fixed from the first request", () => {
+	// A tool added mid-session invalidates the Codex prompt cache and drops earlier reasoning.
+	assert.equal(readJson("config/extensions/subagent/config.json").toolActivation, "eager");
+	assert.equal(readJson("config/web-search.json").toolActivation, "eager");
+});
+
 test("git packages in the settings template are pinned to a commit", () => {
 	for (const entry of (readJson("config/settings.json").packages ?? []) as string[]) {
 		if (entry.startsWith("git:")) assert.match(entry, /@[0-9a-f]{40}$/, `${entry} must pin a commit`);
