@@ -24,6 +24,18 @@ test("Kedaya IDs retain their wire names and use the DeepSeek model capabilities
 	assert.equal(unknown?.contextWindow, 128_000);
 });
 
+test("CPA models pin pooled sessions and send the prompt cache key", () => {
+	const configs = toModelConfigs(["gpt-6.3-astra", "kedaya/deepseek-v4.1-flash-9999"], loadKnownModels());
+	assert.equal(configs.length, 2);
+	for (const config of configs) {
+		const compat: unknown = config.compat;
+		assert.ok(compat && typeof compat === "object");
+		assert.equal("sendSessionAffinityHeaders" in compat ? compat.sendSessionAffinityHeaders : undefined, true);
+		assert.equal("sessionAffinityFormat" in compat ? compat.sessionAffinityFormat : undefined, "openai");
+		assert.equal("promptCacheKeyMode" in compat ? compat.promptCacheKeyMode : undefined, "enabled");
+	}
+});
+
 test("picker prefers the routed alias only when the same account has it", () => {
 	const models = [direct, routed].map(id => ({ id, provider: "cpa-test" }));
 	const ids = (showAll: boolean) => buildProviderGroups(models, { showAll })[0]?.models.map(m => m.id);

@@ -4,6 +4,16 @@ import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 16_384;
 const FREE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+/**
+ * CPA pools upstream accounts. Without session affinity and a prompt cache key, turns
+ * land on different accounts with separate caches, so the prompt prefix misses and is
+ * re-billed. Pin the session and send the key on every provider.
+ */
+const CPA_COMPAT = {
+	sendSessionAffinityHeaders: true,
+	sessionAffinityFormat: "openai",
+	promptCacheKeyMode: "enabled",
+} as const;
 
 export type KnownModels = ReadonlyMap<string, Model<Api>>;
 
@@ -32,7 +42,10 @@ export function toModelConfigs(ids: readonly string[], known: KnownModels): Extr
 	return ids.map((id) => {
 		const match = capabilities(id, known);
 		const alias = id.replace(/^kd-\d+\//, "kedaya/");
-		const compat = match?.api === "openai-completions" ? match.compat : undefined;
+		const compat = {
+			...(match?.api === "openai-completions" ? match.compat : undefined),
+			...CPA_COMPAT,
+		};
 		return {
 			id,
 			name: id,
@@ -43,7 +56,7 @@ export function toModelConfigs(ids: readonly string[], known: KnownModels): Extr
 			contextWindow: match?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
 			maxTokens: match?.maxTokens ?? DEFAULT_MAX_TOKENS,
 			...(match?.thinkingLevelMap ? { thinkingLevelMap: match.thinkingLevelMap } : {}),
-			...(compat ? { compat } : {}),
+			compat,
 		};
 	});
 }
