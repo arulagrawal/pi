@@ -92,6 +92,8 @@ Every entry in `dependencies` of [package.json](package.json) is a Pi package th
 
 Files in `config/` are copied into the agent directory only while you have not edited them. Edit the copy in `~/.pi/agent` to keep your version.
 
+`config/extensions/subagent/config.json` and `config/web-search.json` both set `toolActivation: "eager"`, so `subagent` and the web tools are declared from the first request. Adding a tool mid-session invalidates the Codex prompt cache and makes OpenAI drop earlier reasoning items with `prefix_mismatch`, which re-bills the prompt and raises usage. The hidden prompt blocks added by `modes` and `message-delivery` are skipped for the `antigravity` provider: `agy` owns its own prompt and conversation, and the blocks otherwise hitch a ride in the user prompt and duplicate Antigravity's own pstack setup.
+
 ### pstack
 
 [pstack](https://github.com/arulagrawal/pstack) is loaded as a Pi package pinned to one commit (`git:github.com/arulagrawal/pstack@<sha>` in the settings template). Its manifest provides both the skills and the Pi extension. Pi clones the pinned commit on first launch, so the first start needs network access. `npm run update` moves the pin to pstack's current `HEAD`. When the launcher changes your settings (a new pin, a new bundled package), it runs `pi update --extensions` once, because Pi leaves an existing git checkout on its old commit otherwise.

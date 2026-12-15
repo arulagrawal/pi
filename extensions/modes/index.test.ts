@@ -280,6 +280,14 @@ test("before_agent_start injects the poteto prompt block only in poteto mode", a
 	);
 });
 
+test("before_agent_start leaves the Antigravity prompt free of Pi routing blocks", async (t) => {
+	const { fake, ctx } = await startInMode(t, "poteto", { model: AGY_MODEL });
+
+	const result = await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx);
+
+	assert.deepEqual(result, [undefined]);
+});
+
 test("before_agent_start falls back to the generic sentence when no skill is installed", async (t) => {
 	const { fake, ctx } = setup(t, { withSkill: false });
 	await fake.fireEvent("session_start", {}, ctx);

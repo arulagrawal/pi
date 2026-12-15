@@ -101,8 +101,11 @@ export default function messageDeliveryExtension(pi: ExtensionAPI): void {
 		interruptSend = { status: "idle" };
 	});
 
-	pi.on("before_agent_start", async (event) => {
+	pi.on("before_agent_start", async (event, ctx) => {
 		if (event.messageType !== "user") return;
+		// Antigravity keeps its own conversation; Pi's delivery note would be glued into
+		// the user prompt as extra tokens instead of guiding a Pi model.
+		if (ctx.model?.provider === "antigravity") return;
 		return {
 			message: {
 				customType: DELIVERY_CONTEXT_TYPE,

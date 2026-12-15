@@ -312,9 +312,12 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		}
 	});
 
-	pi.on("before_agent_start", async (event) => {
+	pi.on("before_agent_start", async (event, ctx) => {
 		if (event.messageType !== "user") return;
 		if (activeMode !== "poteto") return;
+		// Antigravity runs its own agent and prompt; its pstack plugin owns poteto mode.
+		// Sending Pi's routing block as a user message duplicates the skills and inflates usage.
+		if (ctx.model?.provider === "antigravity") return;
 
 		return {
 			message: {
