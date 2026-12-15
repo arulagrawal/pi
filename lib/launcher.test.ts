@@ -33,8 +33,8 @@ test("Claude Code gets 1h prompt caching unless the user already chose a TTL", (
 	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", { FORCE_PROMPT_CACHING_5M: "1" }).ENABLE_PROMPT_CACHING_1H, undefined);
 });
 
-test("Claude Code keeps the bridge entrypoint tag unless the user set one", () => {
-	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", {}).CLAUDE_CODE_ENTRYPOINT, "pi-claude-bridge");
+test("the launcher leaves the bridge entrypoint tag out of the process environment", () => {
+	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", {}).CLAUDE_CODE_ENTRYPOINT, undefined);
 	assert.equal(
 		launchEnvironment("/opt/cfg", "/nonexistent", { CLAUDE_CODE_ENTRYPOINT: "custom" }).CLAUDE_CODE_ENTRYPOINT,
 		"custom",

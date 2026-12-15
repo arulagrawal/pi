@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ensureClaudeBridgeEntrypoint } from "./auth.ts";
 import { type ManagedFileAction, syncManagedFiles } from "./managed-files.ts";
 import {
 	bundledPackageNames,
@@ -14,12 +15,18 @@ export interface HydrateInput {
 	readonly agentDir: string;
 	/** A config package: `package.json`, `config/`, and an installed `node_modules/`. */
 	readonly root: string;
+	/** Home used to resolve pi-web-access's legacy/XDG config paths. */
+	readonly home?: string;
+	/** Environment used to resolve pi-web-access's config path. */
+	readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 export interface HydrateResult {
 	readonly settingsUpdated: boolean;
 	readonly settingsSkippedReason?: string;
 	readonly files: Record<string, ManagedFileAction>;
+	readonly authUpdated: boolean;
+	readonly authSkippedReason?: string;
 }
 
 function readJsonObject(path: string): JsonObject {
@@ -32,7 +39,7 @@ function readJsonObject(path: string): JsonObject {
  * Points the agent dir at this config: merges `config/settings.json` into the user's
  * settings and syncs the managed files. A settings file that cannot be parsed is left alone.
  */
-export function hydrateAgentDir({ agentDir, root }: HydrateInput): HydrateResult {
+export function hydrateAgentDir({ agentDir, root, home, env }: HydrateInput): HydrateResult {
 	const configDir = join(root, "config");
 	const settingsPath = join(agentDir, "settings.json");
 	mkdirSync(agentDir, { recursive: true });
@@ -55,6 +62,19 @@ export function hydrateAgentDir({ agentDir, root }: HydrateInput): HydrateResult
 		settingsSkippedReason = error instanceof Error ? error.message : String(error);
 	}
 
-	const files = syncManagedFiles(configDir, agentDir);
-	return { settingsUpdated, ...(settingsSkippedReason ? { settingsSkippedReason } : {}), files };
+	const syncOptions = {
+		...(home !== undefined ? { home } : {}),
+		...(env !== undefined ? { env } : {}),
+	};
+	const files = syncManagedFiles(configDir, agentDir, syncOptions);
+	const auth = bundled.includes("pi-claude-bridge")
+		? ensureClaudeBridgeEntrypoint(agentDir, env)
+		: { updated: false };
+	return {
+		settingsUpdated,
+		...(settingsSkippedReason ? { settingsSkippedReason } : {}),
+		files,
+		authUpdated: auth.updated,
+		...(auth.skippedReason ? { authSkippedReason: auth.skippedReason } : {}),
+	};
 }

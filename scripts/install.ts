@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hydrateAgentDir } from "../lib/hydrate/index.ts";
-import { resolveAgentDir } from "../lib/launcher.ts";
+import { resolveAgentDirSpec } from "../lib/launcher.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const binDir = join(homedir(), ".local", "bin");
@@ -32,8 +32,12 @@ if (!pointsAt(link, target)) {
 	console.log(`Linked ${link} -> ${target}`);
 }
 
-const agentDir = resolveAgentDir(process.argv.slice(2), process.env, homedir());
-const { files, settingsSkippedReason } = hydrateAgentDir({ agentDir, root });
+const home = homedir();
+const agentDirSpec = resolveAgentDirSpec(process.argv.slice(2), process.env, home);
+const agentDir = agentDirSpec.dir;
+const env = agentDirSpec.explicit ? { ...process.env, PI_CODING_AGENT_DIR: agentDir } : process.env;
+const { files, settingsSkippedReason, authSkippedReason } = hydrateAgentDir({ agentDir, root, home, env });
 if (settingsSkippedReason) console.warn(`Kept ${join(agentDir, "settings.json")} untouched (${settingsSkippedReason}).`);
+if (authSkippedReason) console.warn(`Kept ${join(agentDir, "auth.json")} untouched (${authSkippedReason}).`);
 console.log(`Hydrated ${agentDir}:`, files);
 console.log("Add CPA keys inside Pi with /login. Make sure ~/.local/bin is on PATH.");

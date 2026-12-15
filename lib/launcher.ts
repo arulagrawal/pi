@@ -13,12 +13,17 @@ function expandHome(path: string, home: string): string {
 	return path.startsWith("~/") ? join(home, path.slice(2)) : path;
 }
 
-/** The agent directory Pi will use: `--agent-dir`, then `PI_CODING_AGENT_DIR`, then `~/.pi/agent`. */
-export function resolveAgentDir(
+export interface AgentDirSpec {
+	readonly dir: string;
+	/** True when `--agent-dir` or PI_CODING_AGENT_DIR selected the directory. */
+	readonly explicit: boolean;
+}
+
+export function resolveAgentDirSpec(
 	argv: readonly string[],
 	env: Readonly<Record<string, string | undefined>>,
 	home: string,
-): string {
+): AgentDirSpec {
 	let fromFlag: string | undefined;
 	for (let i = 0; i < argv.length; i += 1) {
 		const arg = argv[i];
@@ -31,7 +36,18 @@ export function resolveAgentDir(
 		}
 	}
 	const raw = (fromFlag || env.PI_CODING_AGENT_DIR || "").trim();
-	return raw ? expandHome(raw, home) : join(home, ".pi", "agent");
+	return raw
+		? { dir: expandHome(raw, home), explicit: true }
+		: { dir: join(home, ".pi", "agent"), explicit: false };
+}
+
+/** The agent directory Pi will use: `--agent-dir`, then `PI_CODING_AGENT_DIR`, then `~/.pi/agent`. */
+export function resolveAgentDir(
+	argv: readonly string[],
+	env: Readonly<Record<string, string | undefined>>,
+	home: string,
+): string {
+	return resolveAgentDirSpec(argv, env, home).dir;
 }
 
 /** Version and help output never touch the agent directory. */
@@ -62,8 +78,9 @@ function configuredAgyBin(agentDir: string, home: string): string | undefined {
  * build) re-bills the whole prompt. `PI_CACHE_RETENTION` does not reach that child.
  *
  * Claude traffic tagged as the Agent SDK burns the 5-hour quota faster per token
- * (anthropics/claude-code#97074). Setting CLAUDE_CODE_ENTRYPOINT to pi-claude-bridge, as
- * pi-claude-bridge's README documents, keeps it out of that SDK weighting.
+ * (anthropics/claude-code#97074). Hydration stores CLAUDE_CODE_ENTRYPOINT in auth.json's
+ * claude-bridge credential env, which pi-claude-bridge applies after scrubbing inherited
+ * Claude Code session variables instead of tagging every child process.
  */
 export function launchEnvironment(
 	root: string,
@@ -79,7 +96,6 @@ export function launchEnvironment(
 	if (env.ENABLE_PROMPT_CACHING_1H === undefined && env.FORCE_PROMPT_CACHING_5M === undefined) {
 		next.ENABLE_PROMPT_CACHING_1H = "1";
 	}
-	if (env.CLAUDE_CODE_ENTRYPOINT === undefined) next.CLAUDE_CODE_ENTRYPOINT = "pi-claude-bridge";
 	if (!env.PI_AGY_BIN && !configuredAgyBin(agentDir, home)) next.PI_AGY_BIN = join(bin, "agy-pi");
 	return next;
 }
@@ -100,16 +116,24 @@ function reconcilePackages(cli: string, agentDir: string): void {
 
 /** Hydrates the agent directory from `root`, then runs the Pi that `root/node_modules` provides. */
 export async function launch(root: string, argv: readonly string[]): Promise<void> {
-	const agentDir = resolveAgentDir(argv, process.env, homedir());
+	const home = homedir();
+	const agentDirSpec = resolveAgentDirSpec(argv, process.env, home);
+	const agentDir = agentDirSpec.dir;
 	const cli = join(root, PI_CLI);
 	if (!existsSync(cli)) throw new Error(`Pi is not installed at ${cli}. Run \`npm ci\` in ${root}.`);
 
 	let settingsUpdated = false;
 	if (!shouldSkipHydration(argv)) {
-		const result = hydrateAgentDir({ agentDir, root });
+		// Pi's main() sets PI_CODING_AGENT_DIR for --agent-dir after launch begins, so
+		// hydration must pass the same explicit directory to pi-web-access's path lookup.
+		const env = agentDirSpec.explicit ? { ...process.env, PI_CODING_AGENT_DIR: agentDir } : process.env;
+		const result = hydrateAgentDir({ agentDir, root, home, env });
 		settingsUpdated = result.settingsUpdated;
 		if (result.settingsSkippedReason) {
 			console.error(`Warning: kept ${join(agentDir, "settings.json")} untouched (${result.settingsSkippedReason}).`);
+		}
+		if (result.authSkippedReason) {
+			console.error(`Warning: kept ${join(agentDir, "auth.json")} untouched (${result.authSkippedReason}).`);
 		}
 	}
 

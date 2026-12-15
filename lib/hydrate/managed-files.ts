@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isJsonObject } from "./settings.ts";
 
@@ -19,6 +20,41 @@ export const MANAGED_STATE_FILE = ".managed-config.json";
 const LEGACY_STATE_FILE = ".nix-managed.json";
 
 export type ManagedFileAction = "created" | "updated" | "unchanged" | "preserved-user-edit";
+
+export interface ManagedFilesOptions {
+	readonly env?: Readonly<Record<string, string | undefined>>;
+	readonly home?: string;
+}
+
+/**
+ * The directory pi-web-access resolves for web-search.json, mirroring its precedence:
+ * PI_CODING_AGENT_DIR (or an explicit agent dir), then XDG_CONFIG_HOME, then legacy
+ * ~/.pi, then ~/.pi/agent. A legacy or XDG config must not be shadowed by creating a
+ * new ~/.pi/agent/web-search.json.
+ */
+export function resolveWebSearchConfigDir(
+	agentDir: string,
+	env: Readonly<Record<string, string | undefined>> = process.env,
+	home: string = homedir(),
+): string {
+	const defaultAgentDir = join(home, ".pi", "agent");
+	if (env.PI_CODING_AGENT_DIR || agentDir !== defaultAgentDir) return agentDir;
+
+	const xdgConfigHome = env.XDG_CONFIG_HOME;
+	if (xdgConfigHome) {
+		const xdgDir = join(xdgConfigHome, "pi");
+		if (existsSync(join(xdgDir, "web-search.json"))) return xdgDir;
+		const legacyDir = join(home, ".pi");
+		if (existsSync(join(legacyDir, "web-search.json"))) return legacyDir;
+		return xdgDir;
+	}
+
+	const legacyDir = join(home, ".pi");
+	if (!existsSync(join(agentDir, "web-search.json")) && existsSync(join(legacyDir, "web-search.json"))) {
+		return legacyDir;
+	}
+	return agentDir;
+}
 
 interface ManagedState {
 	readonly hashes: Readonly<Record<string, string>>;
@@ -55,7 +91,11 @@ function agentProfiles(configDir: string): string[] {
  * Copies config templates into the agent dir. A file is replaced only when its current
  * content is the one this function wrote last time, so edits made by the user survive updates.
  */
-export function syncManagedFiles(configDir: string, agentDir: string): Record<string, ManagedFileAction> {
+export function syncManagedFiles(
+	configDir: string,
+	agentDir: string,
+	options: ManagedFilesOptions = {},
+): Record<string, ManagedFileAction> {
 	const statePath = join(agentDir, MANAGED_STATE_FILE);
 	const previous = existsSync(statePath) ? readState(statePath) : readState(join(agentDir, LEGACY_STATE_FILE));
 	const hashes: Record<string, string> = { ...previous.hashes };
@@ -70,7 +110,10 @@ export function syncManagedFiles(configDir: string, agentDir: string): Record<st
 		if (!existsSync(sourcePath)) continue;
 		const source = readFileSync(sourcePath);
 		const sourceHash = sha256(source);
-		const targetPath = join(agentDir, name);
+		const targetPath =
+			name === "web-search.json"
+				? join(resolveWebSearchConfigDir(agentDir, options.env, options.home), name)
+				: join(agentDir, name);
 
 		const install = (action: ManagedFileAction): void => {
 			mkdirSync(dirname(targetPath), { recursive: true });

@@ -1,6 +1,5 @@
 import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
-import { isExternalHarnessProvider } from "../../lib/external-harness.ts";
 import {
 	BOUNDARY_KEY,
 	buildDeliveryPromptBlock,
@@ -102,11 +101,8 @@ export default function messageDeliveryExtension(pi: ExtensionAPI): void {
 		interruptSend = { status: "idle" };
 	});
 
-	pi.on("before_agent_start", async (event, ctx) => {
+	pi.on("before_agent_start", async (event) => {
 		if (event.messageType !== "user") return;
-		// External harnesses keep their own conversation; Pi's delivery note would be
-		// glued into the user prompt as extra tokens instead of guiding a Pi model.
-		if (isExternalHarnessProvider(ctx.model?.provider)) return;
 		return {
 			message: {
 				customType: DELIVERY_CONTEXT_TYPE,

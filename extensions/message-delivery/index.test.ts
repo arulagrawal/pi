@@ -261,7 +261,7 @@ test("the delivery note reaches the model as a hidden context message", async ()
 	assert.match(result.message.content, /MESSAGE DELIVERY/);
 });
 
-test("the delivery note is not attached to external harness turns", async () => {
+test("the delivery note is attached to external harness turns too", async () => {
 	for (const model of [
 		{ provider: "antigravity", id: "gemini-4-neon" },
 		{ provider: "claude-bridge", id: "claude-sonnet-5-5" },
@@ -270,8 +270,16 @@ test("the delivery note is not attached to external harness turns", async () => 
 		extension.default(fake.api);
 		const holder = createFakeCtx({ model });
 
-		const results = await fake.fireEvent("before_agent_start", { messageType: "user", prompt: "hi" }, holder.ctx);
-		assert.deepEqual(results, [undefined]);
+		const [result] = (await fake.fireEvent(
+			"before_agent_start",
+			{ messageType: "user", prompt: "hi" },
+			holder.ctx,
+		)) as [{ message: { customType: string; display: boolean; content: string } }];
+
+		assert.ok(result, `${model.provider} must receive the delivery note`);
+		assert.equal(result.message.customType, DELIVERY_CONTEXT_TYPE);
+		assert.equal(result.message.display, false);
+		assert.match(result.message.content, /MESSAGE DELIVERY/);
 	}
 });
 
