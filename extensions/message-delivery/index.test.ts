@@ -261,13 +261,18 @@ test("the delivery note reaches the model as a hidden context message", async ()
 	assert.match(result.message.content, /MESSAGE DELIVERY/);
 });
 
-test("the delivery note is not attached to Antigravity turns", async () => {
-	const fake = createFakePi();
-	extension.default(fake.api);
-	const holder = createFakeCtx({ model: { provider: "antigravity", id: "gemini-4-neon" } });
+test("the delivery note is not attached to external harness turns", async () => {
+	for (const model of [
+		{ provider: "antigravity", id: "gemini-4-neon" },
+		{ provider: "claude-bridge", id: "claude-sonnet-5-5" },
+	]) {
+		const fake = createFakePi();
+		extension.default(fake.api);
+		const holder = createFakeCtx({ model });
 
-	const results = await fake.fireEvent("before_agent_start", { messageType: "user", prompt: "hi" }, holder.ctx);
-	assert.deepEqual(results, [undefined]);
+		const results = await fake.fireEvent("before_agent_start", { messageType: "user", prompt: "hi" }, holder.ctx);
+		assert.deepEqual(results, [undefined]);
+	}
 });
 
 test("the delivery note is not attached to non-user turns", async () => {

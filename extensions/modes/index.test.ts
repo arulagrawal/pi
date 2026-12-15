@@ -11,6 +11,7 @@ import * as extension from "./index.ts";
 
 const CLAUDE_MODEL = { provider: "claude-bridge", id: "claude-sonnet-5-5", reasoning: true };
 const AGY_MODEL = { provider: "antigravity", id: "gemini-4-neon", reasoning: true };
+const PI_MODEL = { provider: "openai-codex", id: "gpt-6.3-astra", reasoning: true };
 
 const SKILLS_ROOT = "/skills/pstack";
 const POTETO_SKILL = {
@@ -254,12 +255,12 @@ test("inside poteto mode the context event does not rewrite history", async (t) 
 });
 
 test("before_agent_start injects the poteto prompt block only in poteto mode", async (t) => {
-	const normal = setup(t);
+	const normal = setup(t, { model: PI_MODEL });
 	await normal.fake.fireEvent("session_start", {}, normal.ctx);
 	const normalResult = await normal.fake.fireEvent("before_agent_start", { messageType: "user" }, normal.ctx);
 	assert.deepEqual(normalResult, [undefined]);
 
-	const poteto = await startInMode(t, "poteto");
+	const poteto = await startInMode(t, "poteto", { model: PI_MODEL });
 	const injected = (await poteto.fake.fireEvent(
 		"before_agent_start",
 		{ messageType: "user" },
@@ -280,16 +281,18 @@ test("before_agent_start injects the poteto prompt block only in poteto mode", a
 	);
 });
 
-test("before_agent_start leaves the Antigravity prompt free of Pi routing blocks", async (t) => {
-	const { fake, ctx } = await startInMode(t, "poteto", { model: AGY_MODEL });
+test("before_agent_start leaves external harness prompts free of Pi routing blocks", async (t) => {
+	for (const model of [AGY_MODEL, { provider: "claude-bridge", id: "claude-sonnet-5-5", reasoning: true }]) {
+		const { fake, ctx } = await startInMode(t, "poteto", { model });
 
-	const result = await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx);
+		const result = await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx);
 
-	assert.deepEqual(result, [undefined]);
+		assert.deepEqual(result, [undefined]);
+	}
 });
 
 test("before_agent_start falls back to the generic sentence when no skill is installed", async (t) => {
-	const { fake, ctx } = setup(t, { withSkill: false });
+	const { fake, ctx } = setup(t, { withSkill: false, model: PI_MODEL });
 	await fake.fireEvent("session_start", {}, ctx);
 	await fake.fireCommand("mode", "poteto", ctx);
 
@@ -304,7 +307,7 @@ test("before_agent_start falls back to the generic sentence when no skill is ins
 });
 
 test("before_agent_start ignores non-user message types", async (t) => {
-	const { fake, ctx } = await startInMode(t, "poteto");
+	const { fake, ctx } = await startInMode(t, "poteto", { model: PI_MODEL });
 
 	const result = await fake.fireEvent("before_agent_start", { messageType: "tool" }, ctx);
 

@@ -1,5 +1,6 @@
 import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
+import { isExternalHarnessProvider } from "../../lib/external-harness.ts";
 import {
 	BOUNDARY_KEY,
 	buildDeliveryPromptBlock,
@@ -103,9 +104,9 @@ export default function messageDeliveryExtension(pi: ExtensionAPI): void {
 
 	pi.on("before_agent_start", async (event, ctx) => {
 		if (event.messageType !== "user") return;
-		// Antigravity keeps its own conversation; Pi's delivery note would be glued into
-		// the user prompt as extra tokens instead of guiding a Pi model.
-		if (ctx.model?.provider === "antigravity") return;
+		// External harnesses keep their own conversation; Pi's delivery note would be
+		// glued into the user prompt as extra tokens instead of guiding a Pi model.
+		if (isExternalHarnessProvider(ctx.model?.provider)) return;
 		return {
 			message: {
 				customType: DELIVERY_CONTEXT_TYPE,
