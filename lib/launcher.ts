@@ -60,6 +60,10 @@ function configuredAgyBin(agentDir: string, home: string): string | undefined {
  * Claude Code, which the claude-bridge provider drives, writes 5-minute cache entries
  * unless ENABLE_PROMPT_CACHING_1H is set, so any pause past 5 minutes (a long `sleep`, a
  * build) re-bills the whole prompt. `PI_CACHE_RETENTION` does not reach that child.
+ *
+ * Claude traffic tagged as the Agent SDK burns the 5-hour quota faster per token
+ * (anthropics/claude-code#97074). Setting CLAUDE_CODE_ENTRYPOINT to pi-claude-bridge, as
+ * pi-claude-bridge's README documents, keeps it out of that SDK weighting.
  */
 export function launchEnvironment(
 	root: string,
@@ -75,6 +79,7 @@ export function launchEnvironment(
 	if (env.ENABLE_PROMPT_CACHING_1H === undefined && env.FORCE_PROMPT_CACHING_5M === undefined) {
 		next.ENABLE_PROMPT_CACHING_1H = "1";
 	}
+	if (env.CLAUDE_CODE_ENTRYPOINT === undefined) next.CLAUDE_CODE_ENTRYPOINT = "pi-claude-bridge";
 	if (!env.PI_AGY_BIN && !configuredAgyBin(agentDir, home)) next.PI_AGY_BIN = join(bin, "agy-pi");
 	return next;
 }

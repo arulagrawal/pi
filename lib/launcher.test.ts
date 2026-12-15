@@ -33,6 +33,14 @@ test("Claude Code gets 1h prompt caching unless the user already chose a TTL", (
 	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", { FORCE_PROMPT_CACHING_5M: "1" }).ENABLE_PROMPT_CACHING_1H, undefined);
 });
 
+test("Claude Code keeps the bridge entrypoint tag unless the user set one", () => {
+	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", {}).CLAUDE_CODE_ENTRYPOINT, "pi-claude-bridge");
+	assert.equal(
+		launchEnvironment("/opt/cfg", "/nonexistent", { CLAUDE_CODE_ENTRYPOINT: "custom" }).CLAUDE_CODE_ENTRYPOINT,
+		"custom",
+	);
+});
+
 test("an explicit PI_AGY_BIN or an existing configured agyBin is never replaced, a stale one is", () => {
 	assert.equal(launchEnvironment("/opt/cfg", "/nonexistent", { PI_AGY_BIN: "/mine/agy" }).PI_AGY_BIN, "/mine/agy");
 

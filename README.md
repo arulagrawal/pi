@@ -92,7 +92,7 @@ Every entry in `dependencies` of [package.json](package.json) is a Pi package th
 
 Files in `config/` are copied into the agent directory only while you have not edited them. Edit the copy in `~/.pi/agent` to keep your version.
 
-`config/extensions/subagent/config.json` and `config/web-search.json` both set `toolActivation: "eager"`, so `subagent` and the web tools are declared from the first request. Adding a tool mid-session invalidates the Codex prompt cache and makes OpenAI drop earlier reasoning items with `prefix_mismatch`, which re-bills the prompt and raises usage. The hidden prompt blocks added by `modes` and `message-delivery` are skipped for the `antigravity` provider: `agy` owns its own prompt and conversation, and the blocks otherwise hitch a ride in the user prompt and duplicate Antigravity's own pstack setup.
+`config/extensions/subagent/config.json` and `config/web-search.json` both set `toolActivation: "eager"`, so `subagent` and the web tools are declared from the first request. Adding a tool mid-session invalidates the Codex prompt cache and makes OpenAI drop earlier reasoning items with `prefix_mismatch`, which re-bills the prompt and raises usage. The hidden prompt blocks added by `modes` and `message-delivery` are skipped for external harness providers (`antigravity`, `claude-bridge`): those harnesses own their own prompt and conversation, and the blocks otherwise hitch a ride in the user prompt and duplicate the harness's own pstack setup. The launcher also sets `CLAUDE_CODE_ENTRYPOINT=pi-claude-bridge` (unless set) so Claude Code traffic avoids the Agent SDK quota weighting documented in `pi-claude-bridge` (#97074).
 
 ### pstack
 
