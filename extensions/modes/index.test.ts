@@ -46,6 +46,7 @@ function setup(
 		flags: options.potetoFlag ? { poteto: true } : {},
 		slashCommands: options.withSkill === false ? [] : [POTETO_SKILL],
 	});
+	fake.api.getActiveTools = () => ["read", "edit", "write", "agent", "subagent"];
 	extension.default(fake.api);
 	const holder = createFakeCtx({
 		cwd: "/home/arul/repos/pi",
@@ -429,7 +430,43 @@ test("the pstack session hook follows poteto mode", async (t) => {
 	]);
 });
 
-test("poteto mode blocks edit, write, and agent until a pstack SKILL.md is read", async (t) => {
+const skillExpansion = `<skill name="poteto-mode" location="${POTETO_SKILL.sourceInfo.path}">\nInstructions\n</skill>`;
+const listSubagents = { toolName: "subagent", input: { action: "list" } };
+
+test("a /skill expansion unlocks subagent even after the initial poteto prompt", async (t) => {
+	const { fake, ctx } = await startInMode(t, "poteto");
+	await fake.fireEvent("before_agent_start", { messageType: "user", prompt: "hello" }, ctx);
+	await fake.fireEvent("before_agent_start", { messageType: "user", prompt: skillExpansion }, ctx);
+	assert.deepEqual(await fake.fireEvent("tool_call", listSubagents, ctx), [undefined]);
+});
+
+test("only a pstack skill expansion in input unlocks subagent", async (t) => {
+	const { fake, ctx } = await startInMode(t, "poteto");
+	await fake.fireEvent("input", { text: skillExpansion.replace(SKILLS_ROOT, "/other") }, ctx);
+	assert.ok((await fake.fireEvent("tool_call", listSubagents, ctx))[0]);
+	await fake.fireEvent("input", { text: skillExpansion }, ctx);
+	assert.deepEqual(await fake.fireEvent("tool_call", listSubagents, ctx), [undefined]);
+});
+
+test("a user skill expansion on the resumed branch unlocks subagent", async (t) => {
+	const content = [{ type: "text", text: skillExpansion }];
+	const { fake, ctx } = setup(t, {
+		potetoFlag: true,
+		branch: [{ type: "message", message: { role: "user", content } }],
+	});
+	await fake.fireEvent("session_start", {}, ctx);
+	assert.deepEqual(await fake.fireEvent("tool_call", listSubagents, ctx), [undefined]);
+});
+
+test("poteto skips the gate only while read is unavailable", async (t) => {
+	const { fake, ctx } = await startInMode(t, "poteto");
+	fake.api.getActiveTools = () => ["subagent"];
+	assert.deepEqual(await fake.fireEvent("tool_call", listSubagents, ctx), [undefined]);
+	fake.api.getActiveTools = () => ["read", "subagent"];
+	assert.ok((await fake.fireEvent("tool_call", listSubagents, ctx))[0]);
+});
+
+test("poteto mode blocks edit, write, agent, and subagent until a pstack SKILL.md is read", async (t) => {
 	const { fake, ctx } = await startInMode(t, "poteto");
 
 	for (const toolName of ["edit", "write", "agent", "subagent"]) {

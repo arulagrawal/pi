@@ -41,12 +41,27 @@ function findPotetoSkillPath(pi: ExtensionAPI): string | undefined {
 
 const POTETO_GATED_TOOLS = new Set(["edit", "write", "agent", "subagent"]);
 
-/** True if any message on the session branch already called `read` on a pstack SKILL.md. */
+function hasPstackSkillExpansion(text: unknown, skillPath: string | undefined): boolean {
+	if (!skillPath || typeof text !== "string") return false;
+	for (const [, location] of text.matchAll(/<skill name="[^"]+" location="([^"]+)">/g)) {
+		if (location && isPstackSkillReadPath(location, skillPath)) return true;
+	}
+	return false;
+}
+
 function hasSkillReadInEntries(entries: readonly unknown[], skillPath: string | undefined): boolean {
 	if (!skillPath) return false;
 	for (const entry of entries) {
 		if (typeof entry !== "object" || entry === null) continue;
 		const message = (entry as { type?: string; message?: { role?: string; content?: unknown } }).message;
+		if (message?.role === "user") {
+			const { content } = message;
+			if (hasPstackSkillExpansion(content, skillPath)) return true;
+			if (
+				Array.isArray(content) &&
+				content.some((part) => part?.type === "text" && hasPstackSkillExpansion(part.text, skillPath))
+			) return true;
+		}
 		if (!message || message.role !== "assistant" || !Array.isArray(message.content)) continue;
 		for (const part of message.content) {
 			if (typeof part !== "object" || part === null) continue;
@@ -286,6 +301,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.on("input", async (event, ctx) => {
+		skillReadInSession ||= hasPstackSkillExpansion(event.text, pstackSkillPath);
 		if (planOverlay.kind !== "pi-pending") return;
 		if (event.source === "extension") return;
 		if (event.text.trim().length === 0 && !(event.images && event.images.length > 0)) return;
@@ -310,7 +326,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 			return;
 		}
 		if (activeMode !== "poteto" || skillReadInSession) return;
-		if (POTETO_GATED_TOOLS.has(event.toolName)) {
+		if (POTETO_GATED_TOOLS.has(event.toolName) && pi.getActiveTools().includes("read")) {
 			return {
 				block: true,
 				reason: `Poteto mode requires reading ${pstackSkillPath} (or the matching routed skill's SKILL.md) before calling ${event.toolName}. Read it now, then continue.`,
@@ -320,6 +336,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 
 	pi.on("before_agent_start", async (event) => {
 		if (event.messageType !== "user") return;
+		skillReadInSession ||= hasPstackSkillExpansion(event.prompt, pstackSkillPath);
 		if (activeMode !== "poteto") return;
 		if (potetoContextInjected) return;
 
@@ -333,7 +350,8 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		};
 	});
 
-	pi.on("session_compact", async () => {
+	pi.on("session_compact", async (_event, ctx) => {
+		skillReadInSession ||= hasSkillReadInEntries(ctx.sessionManager.getBranch(), pstackSkillPath);
 		potetoContextInjected = false;
 	});
 
