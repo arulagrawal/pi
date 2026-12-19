@@ -121,6 +121,10 @@ export default function messageDeliveryExtension(pi: ExtensionAPI): void {
 		deliveryContextInjected = false;
 	});
 
+	pi.on("session_tree", async (_event, ctx) => {
+		deliveryContextInjected = hasDeliveryContextSinceCompaction(ctx.sessionManager.getBranch());
+	});
+
 	pi.on("before_agent_start", async (event, ctx) => {
 		if (event.messageType !== "user") return;
 		if (!ctx.hasUI) return;

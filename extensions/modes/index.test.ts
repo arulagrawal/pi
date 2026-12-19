@@ -432,7 +432,7 @@ test("the pstack session hook follows poteto mode", async (t) => {
 test("poteto mode blocks edit, write, and agent until a pstack SKILL.md is read", async (t) => {
 	const { fake, ctx } = await startInMode(t, "poteto");
 
-	for (const toolName of ["edit", "write", "agent"]) {
+	for (const toolName of ["edit", "write", "agent", "subagent"]) {
 		const res = (await fake.fireEvent("tool_call", { toolName, input: {} }, ctx))[0] as
 			| { block?: boolean; reason?: string }
 			| undefined;
@@ -456,9 +456,9 @@ test("poteto mode blocks edit, write, and agent until a pstack SKILL.md is read"
 	};
 	assert.equal(stillBlocked?.block, true);
 
-	// Reading poteto-mode/SKILL.md unlocks edit, write, and agent.
+	// Reading poteto-mode/SKILL.md unlocks edit, write, agent, and subagent.
 	await fake.fireEvent("tool_call", { toolName: "read", input: { path: POTETO_SKILL.sourceInfo.path } }, ctx);
-	for (const toolName of ["edit", "write", "agent"]) {
+	for (const toolName of ["edit", "write", "agent", "subagent"]) {
 		assert.deepEqual(await fake.fireEvent("tool_call", { toolName, input: {} }, ctx), [undefined]);
 	}
 });
@@ -524,4 +524,12 @@ test("poteto-mode-context is injected once per session and re-injected after com
 	await fake.fireCommand("mode", "poteto", ctx);
 	const reentered = await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx);
 	assert.equal((reentered[0] as { message?: { customType?: string } })?.message?.customType, "poteto-mode-context");
+
+	// Rewinding via /tree to a branch without poteto-mode-context or skill read resets both flags.
+	await fake.fireEvent("session_tree", {}, ctx);
+	const afterTree = (await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx))[0] as {
+		message: { customType: string; content: string };
+	};
+	assert.equal(afterTree.message.customType, "poteto-mode-context");
+	assert.match(afterTree.message.content, /Before taking action/);
 });

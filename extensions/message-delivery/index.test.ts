@@ -317,6 +317,11 @@ test("the delivery note is injected once per session, skipped without UI, and re
 	const afterCompact = await fake.fireEvent("before_agent_start", { messageType: "user", prompt: "three" }, ctx);
 	assert.equal((afterCompact[0] as { message?: { customType?: string } })?.message?.customType, DELIVERY_CONTEXT_TYPE);
 
+	// Rewinding via /tree to a branch without the delivery note re-enables injection.
+	await fake.fireEvent("session_tree", {}, ctx);
+	const afterTree = await fake.fireEvent("before_agent_start", { messageType: "user", prompt: "four" }, ctx);
+	assert.equal((afterTree[0] as { message?: { customType?: string } })?.message?.customType, DELIVERY_CONTEXT_TYPE);
+
 	const headless = createFakeCtx({ hasUI: false });
 	const headlessFake = createFakePi();
 	extension.default(headlessFake.api);

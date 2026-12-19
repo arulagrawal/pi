@@ -39,7 +39,7 @@ function findPotetoSkillPath(pi: ExtensionAPI): string | undefined {
 		?.sourceInfo.path;
 }
 
-const POTETO_GATED_TOOLS = new Set(["edit", "write", "agent"]);
+const POTETO_GATED_TOOLS = new Set(["edit", "write", "agent", "subagent"]);
 
 /** True if any message on the session branch already called `read` on a pstack SKILL.md. */
 function hasSkillReadInEntries(entries: readonly unknown[], skillPath: string | undefined): boolean {
@@ -335,6 +335,12 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 
 	pi.on("session_compact", async () => {
 		potetoContextInjected = false;
+	});
+
+	pi.on("session_tree", async (_event, ctx) => {
+		const branch = ctx.sessionManager.getBranch();
+		skillReadInSession = hasSkillReadInEntries(branch, pstackSkillPath);
+		potetoContextInjected = hasCustomMessageSinceCompaction(branch, MODE_CONTEXT_TYPE);
 	});
 
 	pi.on("session_start", async (event, ctx) => {
