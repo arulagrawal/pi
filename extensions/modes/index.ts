@@ -301,9 +301,9 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.on("input", async (event, ctx) => {
+		if (event.source === "extension") return;
 		skillReadInSession ||= hasPstackSkillExpansion(event.text, pstackSkillPath);
 		if (planOverlay.kind !== "pi-pending") return;
-		if (event.source === "extension") return;
 		if (event.text.trim().length === 0 && !(event.images && event.images.length > 0)) return;
 
 		planOverlay = { kind: "none" };

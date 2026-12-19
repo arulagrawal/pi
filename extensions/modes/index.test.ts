@@ -440,6 +440,12 @@ test("a /skill expansion unlocks subagent even after the initial poteto prompt",
 	assert.deepEqual(await fake.fireEvent("tool_call", listSubagents, ctx), [undefined]);
 });
 
+test("extension input with a pstack skill expansion does not unlock subagent", async (t) => {
+	const { fake, ctx } = await startInMode(t, "poteto");
+	await fake.fireEvent("input", { source: "extension", text: skillExpansion }, ctx);
+	assert.partialDeepStrictEqual(await fake.fireEvent("tool_call", listSubagents, ctx), [{ block: true }]);
+});
+
 test("only a pstack skill expansion in input unlocks subagent", async (t) => {
 	const { fake, ctx } = await startInMode(t, "poteto");
 	await fake.fireEvent("input", { text: skillExpansion.replace(SKILLS_ROOT, "/other") }, ctx);
