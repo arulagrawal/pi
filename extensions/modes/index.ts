@@ -20,7 +20,6 @@ import {
 	type ModeEntryData,
 } from "./mode-state.ts";
 import { type AgentMode, parseAgentMode } from "../../lib/agent-mode.ts";
-import { isExternalHarnessProvider } from "../../lib/external-harness.ts";
 import {
 	readSessionDefaults,
 	sessionDefaultsPath,
@@ -319,12 +318,9 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		}
 	});
 
-	pi.on("before_agent_start", async (event, ctx) => {
+	pi.on("before_agent_start", async (event) => {
 		if (event.messageType !== "user") return;
 		if (activeMode !== "poteto") return;
-		// External harnesses run their own agent and prompt; their pstack setup owns
-		// poteto mode. Sending Pi's routing block as a user message duplicates it.
-		if (isExternalHarnessProvider(ctx.model?.provider)) return;
 		if (potetoContextInjected) return;
 
 		potetoContextInjected = true;

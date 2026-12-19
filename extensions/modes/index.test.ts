@@ -281,13 +281,17 @@ test("before_agent_start injects the poteto prompt block only in poteto mode", a
 	);
 });
 
-test("before_agent_start leaves external harness prompts free of Pi routing blocks", async (t) => {
+test("before_agent_start also injects the poteto prompt block for external harness providers", async (t) => {
 	for (const model of [AGY_MODEL, { provider: "claude-bridge", id: "claude-sonnet-5-5", reasoning: true }]) {
 		const { fake, ctx } = await startInMode(t, "poteto", { model });
 
-		const result = await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx);
+		const injected = (await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx))[0] as {
+			message: { customType: string; content: string; display: boolean };
+		};
 
-		assert.deepEqual(result, [undefined]);
+		assert.equal(injected.message.customType, "poteto-mode-context");
+		assert.equal(injected.message.display, false);
+		assert.match(injected.message.content, /\[POTETO MODE ACTIVE\]/);
 	}
 });
 
@@ -302,7 +306,7 @@ test("before_agent_start falls back to the generic sentence when no skill is ins
 
 	assert.match(injected.message.content, /\[POTETO MODE ACTIVE\]/);
 	assert.match(injected.message.content, /read its poteto-mode SKILL\.md/);
-	assert.doesNotMatch(injected.message.content, /Before editing files.*\/SKILL\.md/);
+	assert.doesNotMatch(injected.message.content, /Before taking action.*\/SKILL\.md/);
 	assert.doesNotMatch(injected.message.content, /Routed pstack skills/);
 });
 
@@ -514,7 +518,7 @@ test("poteto-mode-context is injected once per session and re-injected after com
 		message: { content: string };
 	};
 	assert.match(afterCompact.message.content, /SKILL\.md already loaded/);
-	assert.doesNotMatch(afterCompact.message.content, /Before editing files/);
+	assert.doesNotMatch(afterCompact.message.content, /Before taking action/);
 
 	await fake.fireCommand("mode", "normal", ctx);
 	await fake.fireCommand("mode", "poteto", ctx);

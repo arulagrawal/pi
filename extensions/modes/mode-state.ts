@@ -106,8 +106,8 @@ export function buildPotetoPromptBlock(skillPath?: string, options: PotetoPrompt
 		].join("\n");
 	}
 	const skillPointer = skillPath
-		? `Before editing files, spawning agents, or answering a skill-routed request, read ${skillPath} (or the matching routed skill's SKILL.md below) first. Open your first reply with the user's goal, chosen tier (Tier 1-3), and the skill or playbook you read.`
-		: "When the pstack skill repository (github.com/arulagrawal/pstack) is installed, read its poteto-mode SKILL.md (or the matching routed skill) before editing files or spawning agents, and open your first reply with the goal and chosen tier (Tier 1-3).";
+		? `Before taking action (investigations, edits, spawning agents, or skill-routed requests), read ${skillPath} (or the matching routed skill's SKILL.md below) first. Open your first reply with the user's goal, chosen tier (Tier 1-3), and the skill or playbook you read.`
+		: "When the pstack skill repository (github.com/arulagrawal/pstack) is installed, read its poteto-mode SKILL.md (or the matching routed skill) before taking action (investigations, edits, or spawning agents), and open your first reply with the goal and chosen tier (Tier 1-3).";
 
 	return ["[POTETO MODE ACTIVE]", skillPointer, ...(skillPath ? ["", ...buildSkillRoutingLines(skillPath)] : [])].join("\n");
 }
