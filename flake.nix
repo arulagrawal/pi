@@ -24,14 +24,9 @@
       # Sources of the config package. Tests are left out of the shipped copy.
       runtimeSource = lib.fileset.toSource {
         root = ./.;
-        fileset = lib.fileset.difference (lib.fileset.unions [
-          ./package.json
-          ./bin
-          ./config
-          ./extensions
-          ./lib
-          ./patches
-        ]) (lib.fileset.fileFilter (file: lib.hasSuffix ".test.ts" file.name) ./.);
+        fileset = lib.fileset.difference
+          (lib.fileset.unions ([ ./package.json ] ++ map (name: ./. + "/${name}") manifest.files))
+          (lib.fileset.fileFilter (file: lib.hasSuffix ".test.ts" file.name || lib.hasSuffix ".test.mjs" file.name) ./.);
       };
 
       testSource = lib.fileset.toSource {
@@ -108,8 +103,20 @@
                 fi
               done
 
-              ${lib.getExe nodejs} ${./patches/runtime.ts} "$modules/@earendil-works/pi-coding-agent"
+              ${lib.getExe nodejs} ${./patches}/install.mjs "$modules"
+              (cd "$out/lib"; ${lib.getExe nodejs} --test ${./patches/agent-widget.test.mjs})
               runHook postInstall
+            '';
+          };
+
+          npmReference = nodeModules.overrideAttrs {
+            pname = "arul-pi-npm-reference";
+            dontFixup = true;
+            installPhase = ''
+              cp -r ${./patches} patches
+              npm run postinstall
+              mkdir -p "$out"
+              mv node_modules "$out/node_modules"
             '';
           };
 
@@ -144,6 +151,14 @@
               }
             '';
 
+            doInstallCheck = true;
+            installCheckPhase = ''
+              runHook preInstallCheck
+              ${lib.getExe nodejs} ${./scripts/check-install-parity.mjs} ${./package-lock.json} ${./.} ${npmReference}/node_modules "$out"
+              test "$("$out/bin/pi" --version)" = ${lib.escapeShellArg piVersion}
+              runHook postInstallCheck
+            '';
+
             passthru = { inherit nodeModules; };
 
             meta = {
@@ -172,6 +187,7 @@
 
       checks = forAllSystems (
         system: pkgs: {
+          install-parity = self.packages.${system}.pi;
           unit-tests = pkgs.runCommand "arul-pi-unit-tests" { nativeBuildInputs = [ pkgs.nodejs_24 pkgs.git ]; } ''
             cp -r ${testSource} work
             chmod -R u+w work

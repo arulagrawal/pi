@@ -4,7 +4,6 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 interface Patch {
 	readonly name: string;
@@ -252,18 +251,4 @@ export function patchRuntime(packageDir: string): string[] {
 		for (const path of patchChunks(chunksDir, patch)) patched.add(path);
 	}
 	return [...patched];
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-	const packageDir = process.argv[2];
-	if (!packageDir) {
-		console.error("Usage: patch-runtime.ts <pi-coding-agent package dir>");
-		process.exit(2);
-	}
-	const patched = patchRuntime(packageDir);
-	if (patched.length === 0) {
-		console.log("already patched");
-	} else {
-		for (const path of patched) console.log(`patched ${path}`);
-	}
 }

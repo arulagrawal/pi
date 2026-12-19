@@ -36,15 +36,18 @@ function compactAgentTree(roots, theme, width, frame, projectionFor) {
   return lines.map(line => truncLine(line, width));
 }
 
-const dir = 'node_modules/pi-subagents/bundle';
-const targets = readdirSync(dir).filter(file => file.endsWith('.js') && readFileSync(join(dir, file), 'utf8').includes('function buildWidgetLinesWithProjection('));
-if (targets.length !== 1) throw new Error('Expected one pi-subagents widget renderer');
-export const renderer = join(dir, targets[0]);
-const source = readFileSync(renderer, 'utf8');
-const anchor = 'function runningWidgetChildCount(';
-const call = 'fitAdaptiveWidgetLines(roots, buildLines, theme, width, expanded, frame, projectionFor, layout, elapsedSuffix)';
-const replacement = `expanded ? ${call} : compactAgentTree(roots, theme, width, frame, projectionFor)`;
-if (source.split(call).length !== 2 || !source.includes(anchor)) throw new Error('pi-subagents widget changed, review compact layout patch');
-const base = source.replace(/function compactAgentTree\([\s\S]*?(?=function runningWidgetChildCount\()/, '').replace(replacement, call);
-const updated = base.replace(anchor, () => `${compactAgentTree}\n${anchor}`).replace(call, replacement);
-if (updated !== source) writeFileSync(renderer, updated);
+export function patchAgentWidget(dir) {
+  const targets = readdirSync(dir).filter(file => file.endsWith('.js') && readFileSync(join(dir, file), 'utf8').includes('function buildWidgetLinesWithProjection('));
+  if (targets.length !== 1) throw new Error('Expected one pi-subagents widget renderer');
+  const renderer = join(dir, targets[0]);
+  const source = readFileSync(renderer, 'utf8');
+  const anchor = 'function runningWidgetChildCount(';
+  const call = 'fitAdaptiveWidgetLines(roots, buildLines, theme, width, expanded, frame, projectionFor, layout, elapsedSuffix)';
+  const replacement = `expanded ? ${call} : compactAgentTree(roots, theme, width, frame, projectionFor)`;
+  if (source.split(call).length !== 2 || !source.includes(anchor)) throw new Error('pi-subagents widget changed, review compact layout patch');
+  const base = source.replace(/function compactAgentTree\([\s\S]*?(?=function runningWidgetChildCount\()/, '').replace(replacement, call);
+  const updated = base.replace(anchor, () => `${compactAgentTree}\n${anchor}`).replace(call, replacement);
+  if (updated === source) return [];
+  writeFileSync(renderer, updated);
+  return [renderer];
+}

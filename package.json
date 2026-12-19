@@ -11,6 +11,7 @@
   "engines": {
     "node": ">=22.19.0"
   },
+  "files": ["bin", "config", "extensions", "lib", "patches"],
   "pi": {
     "extensions": [
       "./extensions/*/index.ts"
@@ -18,9 +19,9 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "test": "node --test \"extensions/**/*.test.ts\" \"lib/**/*.test.ts\" \"patches/**/*.test.ts\" \"scripts/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "test": "node --test \"extensions/**/*.test.ts\" \"lib/**/*.test.ts\" \"patches/**/*.test.ts\" \"patches/**/*.test.mjs\" \"scripts/**/*.test.ts\" \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm test",
-    "postinstall": "node patches/runtime.ts node_modules/@earendil-works/pi-coding-agent && node patches/agent-widget.mjs",
+    "postinstall": "node patches/install.mjs node_modules",
     "install:agent": "node scripts/install.ts",
     "update": "node scripts/update.ts"
   },
