@@ -11,6 +11,7 @@ import { Key } from "@earendil-works/pi-tui";
 import {
 	buildPotetoPromptBlock,
 	formatModeStatusText,
+	hasCustomMessageSinceCompaction,
 	isPlanModeEnabledInEntries,
 	isPstackSkillReadPath,
 	nextCycleMode,
@@ -76,6 +77,7 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	let planOverlay: LocalPlanState = { kind: "none" };
 	let pstackSkillPath: string | undefined;
 	let skillReadInSession = false;
+	let potetoContextInjected = false;
 
 	pi.registerFlag("poteto", {
 		description: "Start in poteto mode (pstack skills and routing)",
@@ -121,8 +123,12 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 	}
 
 	function applyMode(next: AgentMode, ctx: ExtensionContext, announce: boolean): void {
+		const leavingPoteto = activeMode === "poteto" && next !== "poteto";
 		activeMode = next;
 		pstackSkillPath = findPotetoSkillPath(pi);
+		if (leavingPoteto) {
+			potetoContextInjected = false;
+		}
 
 		syncStatus(ctx);
 		persistMode();
@@ -319,14 +325,20 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 		// External harnesses run their own agent and prompt; their pstack setup owns
 		// poteto mode. Sending Pi's routing block as a user message duplicates it.
 		if (isExternalHarnessProvider(ctx.model?.provider)) return;
+		if (potetoContextInjected) return;
 
+		potetoContextInjected = true;
 		return {
 			message: {
 				customType: MODE_CONTEXT_TYPE,
-				content: buildPotetoPromptBlock(pstackSkillPath),
+				content: buildPotetoPromptBlock(pstackSkillPath, { skillAlreadyRead: skillReadInSession }),
 				display: false,
 			},
 		};
+	});
+
+	pi.on("session_compact", async () => {
+		potetoContextInjected = false;
 	});
 
 	pi.on("session_start", async (event, ctx) => {
@@ -343,7 +355,9 @@ export default function potetoModeExtension(pi: ExtensionAPI): void {
 			}
 		}
 
-		skillReadInSession = hasSkillReadInEntries(ctx.sessionManager.getBranch(), pstackSkillPath);
+		const branch = ctx.sessionManager.getBranch();
+		skillReadInSession = hasSkillReadInEntries(branch, pstackSkillPath);
+		potetoContextInjected = hasCustomMessageSinceCompaction(branch, MODE_CONTEXT_TYPE);
 
 		// A new session has no mode entry yet, so reuse the mode the user last selected.
 		const storedMode = event.reason === "new" ? readSessionDefaults(defaultsPath).mode : undefined;

@@ -4,6 +4,10 @@ Keep prompt prefixes stable and work token-efficiently without lossy stdout wrap
 
 ## Context and token discipline
 - Read targeted slices of files (`read` with line ranges, `rg`, `sed -n`, `head`) instead of dumping whole logs or large files into context.
+- Delegate raw upstream source fetches (`fetch_content` of full source files) and bulk exploration (>500 lines of logs or multi-directory surveys) to cheap read-only subagents returning compact summaries.
+- Always batch `todo` updates with your next tool call or phase boundary; never spend a standalone turn calling only `todo`.
+- Never run `sleep > 120s` inside a tool call or attach `schedule_wakeup` onto a high-context (>100k) session; use `--watch`, `kubectl wait`, or yield so prompt caches do not expire mid-wait.
+- Keep handoff files compact (`<=5 KB`, with exact SHAs and next commands), and prefer one batched verifier per PR stack without re-running identical smokes in the parent.
 - Do not install or route commands through lossy CLI output rewriters (such as RTK); prefer native flags (`--quiet`, `--json`, bounded `rg` queries) that preserve exact file paths, line numbers, and exit codes.
 
 ## Poteto mode entry

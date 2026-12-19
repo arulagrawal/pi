@@ -33,6 +33,6 @@
   },
   "enableSkillCommands": true,
   "packages": [
-    "git:github.com/arulagrawal/pstack@a686a229cf4ba9fd7fabbb31d4606e4b06544619"
+    "git:github.com/arulagrawal/pstack@5f182d843042fd49df79c1735a21ee32117452bc"
   ]
 }

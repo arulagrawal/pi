@@ -29,9 +29,24 @@ type InterruptSend =
 	| { readonly status: "idle" }
 	| { readonly status: "awaiting-settle" };
 
+function hasDeliveryContextSinceCompaction(entries: readonly unknown[]): boolean {
+	let seen = false;
+	for (const entry of entries) {
+		if (typeof entry !== "object" || entry === null) continue;
+		const record = entry as { type?: string; customType?: string };
+		if (record.type === "compaction") {
+			seen = false;
+		} else if (record.type === "custom_message" && record.customType === DELIVERY_CONTEXT_TYPE) {
+			seen = true;
+		}
+	}
+	return seen;
+}
+
 export default function messageDeliveryExtension(pi: ExtensionAPI): void {
 	let counts: QueueCounts = EMPTY_COUNTS;
 	let interruptSend: InterruptSend = { status: "idle" };
+	let deliveryContextInjected = false;
 
 	pi.on("input", async (event, ctx) => {
 		const route = routeStreamingInput(event);
@@ -96,13 +111,21 @@ export default function messageDeliveryExtension(pi: ExtensionAPI): void {
 		ctx.ui.notify("Interrupted the model and sent now", "info");
 	});
 
-	pi.on("session_start", async () => {
+	pi.on("session_start", async (_event, ctx) => {
 		counts = EMPTY_COUNTS;
 		interruptSend = { status: "idle" };
+		deliveryContextInjected = hasDeliveryContextSinceCompaction(ctx.sessionManager.getBranch());
 	});
 
-	pi.on("before_agent_start", async (event) => {
+	pi.on("session_compact", async () => {
+		deliveryContextInjected = false;
+	});
+
+	pi.on("before_agent_start", async (event, ctx) => {
 		if (event.messageType !== "user") return;
+		if (!ctx.hasUI) return;
+		if (deliveryContextInjected) return;
+		deliveryContextInjected = true;
 		return {
 			message: {
 				customType: DELIVERY_CONTEXT_TYPE,

@@ -304,3 +304,22 @@ test("settling drops whatever was still counted as pending", async () => {
 	assert.equal(holder.editorState.aborts, 0);
 	assert.match(holder.notifications.at(-1)?.message ?? "", /Nothing to send now/);
 });
+
+test("the delivery note is injected once per session, skipped without UI, and refreshed after compaction", async () => {
+	const { fake, ctx } = setup();
+	const first = await fake.fireEvent("before_agent_start", { messageType: "user", prompt: "one" }, ctx);
+	assert.equal((first[0] as { message?: { customType?: string } })?.message?.customType, DELIVERY_CONTEXT_TYPE);
+
+	const second = await fake.fireEvent("before_agent_start", { messageType: "user", prompt: "two" }, ctx);
+	assert.deepEqual(second, [undefined]);
+
+	await fake.fireEvent("session_compact", {}, ctx);
+	const afterCompact = await fake.fireEvent("before_agent_start", { messageType: "user", prompt: "three" }, ctx);
+	assert.equal((afterCompact[0] as { message?: { customType?: string } })?.message?.customType, DELIVERY_CONTEXT_TYPE);
+
+	const headless = createFakeCtx({ hasUI: false });
+	const headlessFake = createFakePi();
+	extension.default(headlessFake.api);
+	const headlessRes = await headlessFake.fireEvent("before_agent_start", { messageType: "user", prompt: "subagent" }, headless.ctx);
+	assert.deepEqual(headlessRes, [undefined]);
+});

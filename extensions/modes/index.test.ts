@@ -496,3 +496,28 @@ test("resuming a poteto session that already read SKILL.md does not re-block edi
 
 	assert.deepEqual(await fake.fireEvent("tool_call", { toolName: "edit", input: {} }, ctx), [undefined]);
 });
+
+test("poteto-mode-context is injected once per session and re-injected after compaction or mode toggle", async (t) => {
+	const { fake, ctx } = await startInMode(t, "poteto", {
+		model: { provider: "openai-codex", id: "gpt-6.3-astra", reasoning: true },
+	});
+
+	const first = await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx);
+	assert.equal((first[0] as { message?: { customType?: string } })?.message?.customType, "poteto-mode-context");
+
+	const second = await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx);
+	assert.deepEqual(second, [undefined]);
+
+	await fake.fireEvent("tool_call", { toolName: "read", input: { path: POTETO_SKILL.sourceInfo.path } }, ctx);
+	await fake.fireEvent("session_compact", {}, ctx);
+	const afterCompact = (await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx))[0] as {
+		message: { content: string };
+	};
+	assert.match(afterCompact.message.content, /SKILL\.md already loaded/);
+	assert.doesNotMatch(afterCompact.message.content, /Before editing files/);
+
+	await fake.fireCommand("mode", "normal", ctx);
+	await fake.fireCommand("mode", "poteto", ctx);
+	const reentered = await fake.fireEvent("before_agent_start", { messageType: "user" }, ctx);
+	assert.equal((reentered[0] as { message?: { customType?: string } })?.message?.customType, "poteto-mode-context");
+});

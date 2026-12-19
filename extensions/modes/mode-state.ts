@@ -79,7 +79,32 @@ function buildSkillRoutingLines(skillPath: string): readonly string[] {
 	];
 }
 
-export function buildPotetoPromptBlock(skillPath?: string): string {
+export interface PotetoPromptOptions {
+	readonly skillAlreadyRead?: boolean;
+}
+
+export function hasCustomMessageSinceCompaction(entries: readonly unknown[], customType: string): boolean {
+	let seen = false;
+	for (const entry of entries) {
+		if (typeof entry !== "object" || entry === null) continue;
+		const record = entry as { type?: string; customType?: string };
+		if (record.type === "compaction") {
+			seen = false;
+		} else if (record.type === "custom_message" && record.customType === customType) {
+			seen = true;
+		}
+	}
+	return seen;
+}
+
+export function buildPotetoPromptBlock(skillPath?: string, options: PotetoPromptOptions = {}): string {
+	if (options.skillAlreadyRead) {
+		return [
+			"[POTETO MODE ACTIVE]",
+			"Poteto mode remains active (SKILL.md already loaded this session; do not re-read it).",
+			...(skillPath ? ["", ...buildSkillRoutingLines(skillPath)] : []),
+		].join("\n");
+	}
 	const skillPointer = skillPath
 		? `Before editing files, spawning agents, or answering a skill-routed request, read ${skillPath} (or the matching routed skill's SKILL.md below) first. Open your first reply with the user's goal, chosen tier (Tier 1-3), and the skill or playbook you read.`
 		: "When the pstack skill repository (github.com/arulagrawal/pstack) is installed, read its poteto-mode SKILL.md (or the matching routed skill) before editing files or spawning agents, and open your first reply with the goal and chosen tier (Tier 1-3).";
